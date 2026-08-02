@@ -55,14 +55,21 @@ function saveData() {
 
 // Helper to initialize missing user fields
 function initUser(userId) {
+    const defaults = {
+        xp: 0,
+        level: 1,
+        balance: 100, // 100 starting coins
+        lastXpEarned: 0,
+        lastDaily: 0
+    };
+
     if (!userData[userId]) {
-        userData[userId] = {
-            xp: 0,
-            level: 1,
-            balance: 100, // 100 starting coins
-            lastXpEarned: 0,
-            lastDaily: 0
-        };
+        userData[userId] = { ...defaults };
+    } else {
+        // Backfill any fields missing from existing records (e.g. schema
+        // changes made after the record was first created) without
+        // touching values that are already set.
+        userData[userId] = { ...defaults, ...userData[userId] };
     }
 }
 
@@ -753,7 +760,7 @@ client.on('messageCreate', async (message) => {
                     value: '• `!daily` - Claim daily coin bonus\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
                 },
                  {
-                    name: '🤖 Gemini Chat Assistant',
+                    name: '🤖 Gemini AI',
                     value: '• `!ask <question>` or `@Kaleia <question>` - Kaleia is currently binded with Gemini-3.6-Flash-Extended! `Please NOTE that due to Discord restrictions, Kaleias feedback within the server can and will be limited. If you need further details, please **DM Kaleia** your question.`'
                 },
                 {

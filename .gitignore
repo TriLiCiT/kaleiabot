@@ -4,5 +4,6 @@ node_modules/
 dist/
 build/
 userData.json
-.env
 token.txt
+kaleiabot.txt
+index2.js
