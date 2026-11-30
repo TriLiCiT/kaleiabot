@@ -52,7 +52,9 @@ const client = new Client({
 });
 
 // --- LIGHTWEIGHT LOCAL DATABASE (userData.json) ---
-const DATA_FILE = path.join(__dirname, 'userData.json');
+// On Railway, save to the attached volume so data survives redeploys; locally, save next to index.js
+const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || __dirname;
+const DATA_FILE = path.join(DATA_DIR, 'userData.json');
 let userData = {};
 
 // Load existing data on startup
