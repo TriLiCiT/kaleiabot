@@ -8,6 +8,27 @@ const { GoogleGenAI } = require('@google/genai'); // Official Gemini SDK
 // Initialize Gemini Client
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+// --- GEMINI SETTINGS ---
+// Personality + length limit sent with every !ask / @mention
+const KALEIA_SYSTEM_PROMPT = "You are Kaleia, a friendly, upbeat Discord bot built by TriLiCiT. Keep answers concise and under 1500 characters. Use Discord-friendly formatting.";
+const ASK_COOLDOWN_MS = 5000; // milliseconds between AI questions per user (5000 = 5 seconds)
+const askCooldowns = new Map(); // userId -> timestamp of last question
+
+// Splits long text into Discord-safe chunks (breaks on newlines/spaces when possible)
+function splitMessage(text, maxLength = 1900) {
+    const chunks = [];
+    let remaining = text;
+    while (remaining.length > maxLength) {
+        let cut = remaining.lastIndexOf('\n', maxLength);
+        if (cut < maxLength / 2) cut = remaining.lastIndexOf(' ', maxLength);
+        if (cut < maxLength / 2) cut = maxLength;
+        chunks.push(remaining.slice(0, cut));
+        remaining = remaining.slice(cut).trimStart();
+    }
+    if (remaining.length) chunks.push(remaining);
+    return chunks;
+}
+
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
@@ -686,18 +707,36 @@ client.on('messageCreate', async (message) => {
             return message.reply('Hit me with a question. Example: `!ask How do I convert C to F?`');
         }
 
+        // Per-user cooldown so nobody can spam the Gemini API
+        const askNow = Date.now();
+        const lastAsk = askCooldowns.get(message.author.id) || 0;
+        if (askNow - lastAsk < ASK_COOLDOWN_MS) {
+            const waitSecs = Math.ceil((ASK_COOLDOWN_MS - (askNow - lastAsk)) / 1000);
+            return message.reply(`⏳ Slow down! Try again in ${waitSecs}s.`);
+        }
+        askCooldowns.set(message.author.id, askNow);
+
         try {
             await message.channel.sendTyping();
             const response = await ai.models.generateContent({
                 model: 'gemini-3.6-flash',
                 contents: userPrompt,
+                config: { systemInstruction: KALEIA_SYSTEM_PROMPT },
             });
 
-            const replyText = response.text;
-            if (replyText.length > 2000) {
-                return message.reply(replyText.substring(0, 1997) + '...');
+            // Gemini can return empty text (e.g. a blocked response), so guard against it
+            const replyText = (response.text || '').trim();
+            if (!replyText) {
+                return message.reply("🤔 I couldn't come up with a response to that one. Try rephrasing it!");
             }
-            return message.reply(replyText);
+
+            // Send long answers as multiple messages instead of cutting them off
+            const chunks = splitMessage(replyText);
+            await message.reply(chunks[0]);
+            for (const chunk of chunks.slice(1)) {
+                await message.channel.send(chunk);
+            }
+            return;
         } catch (error) {
             console.error('Gemini API Error:', error);
             return message.reply('⚠️ Sorry, I ran into an issue connecting to my AI brain. Please try again later!');
