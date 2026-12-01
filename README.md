@@ -37,8 +37,8 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | ⏰ **Reminders** | Set reminders from 30 seconds to 90 days out, in the channel or by DM. Saved to disk, so they survive restarts. |
 | 📝 **Summaries** | `/summarize` recaps the recent conversation in a channel. |
 | 🎵 **Leveling** | Earn XP by chatting, level up, and get bonus coins. Leaderboard included. |
-| 💰 **Economy** | Daily coins, balances, payments between members, and a display shop. |
-| 🎮 **Mini-games** | Blackjack, slots, coin flip, trivia, number guessing, and rock-paper-scissors. |
+| 💰 **Economy** | Daily coins with streak bonuses, balances, payments between members, and a display shop. |
+| 🎮 **Mini-games** | Button-based blackjack, slots, coin flip, trivia, number guessing, and rock-paper-scissors. |
 | 🎫 **Support tickets** | Members DM the bot and staff get a ticket they can reply to. |
 | 🛡️ **Staff tools** | Kick, bulk-delete messages, reply to tickets, and post messages as the bot. |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
@@ -86,7 +86,7 @@ Type `/` in Discord to see every slash command. In the tables below, `<angle bra
 
 | Slash command | `!` command | What it does |
 | --- | --- | --- |
-| `/rank [user]` | `!rank [@user]` or `!level` | Show level, XP progress, and coin balance. |
+| `/rank [user]` | `!rank [@user]` or `!level` | Show level, XP progress, coin balance, and daily streak. |
 | `/leaderboard` | `!leaderboard` or `!lb` | Top 10 chatters by level and XP. |
 
 - Chatting earns **15-30 XP**, at most once per minute.
@@ -96,23 +96,31 @@ Type `/` in Discord to see every slash command. In the tables below, `<angle bra
 
 | Slash command | `!` command | What it does |
 | --- | --- | --- |
-| `/daily` | `!daily` | Claim **100 coins** every 24 hours. |
+| `/daily` | `!daily` | Claim daily coins every 24 hours. Claim again within 48 hours to build a streak for bigger rewards. |
 | `/balance [user]` | `!balance [@user]` or `!bal` | Check a coin balance. |
 | `/pay user amount` | `!pay @user <amount>` | Send coins to another member. |
 | `/shop` | `!shop` | View the server's shop items (display only, see [limitations](#known-limitations)). |
 
 New members start with **100 coins**.
 
+**Daily streaks**
+- Claim every 24 hours. If you claim within **48 hours** of your last claim, your streak grows by a day. Miss that window and it resets to day 1 (your best streak is kept).
+- Reward = **100 base coins + 10 per streak day** after the first (the bonus tops out at +100), plus a **+250 bonus on every 7th day**. Day 1 pays 100, day 7 pays 410, and day 11 and beyond pay 200 (450 on day 14).
+- `/rank` shows your current and best streak, and the cooldown message tells you when your streak runs out.
+- Tune the numbers with the `DAILY_BASE_REWARD`, `STREAK_BONUS_PER_DAY`, `STREAK_BONUS_MAX_DAYS`, `STREAK_MILESTONE_EVERY`, and `STREAK_MILESTONE_BONUS` constants.
+
 ### 🎮 Mini-games
 
 | Slash command | `!` command | What it does |
 | --- | --- | --- |
-| `/blackjack bet` | `!blackjack <bet>` or `!bj <bet>` | A single hand against the dealer. A win pays 1:1, a tie is a push, and you lose your bet if the dealer wins. |
+| `/blackjack bet` | `!blackjack <bet>` or `!bj <bet>` | Play a hand against the dealer with **Hit**, **Stand**, and **Double Down** buttons. Blackjack pays 3:2, wins pay 1:1, ties push. |
 | `/slots amount` | `!slots <amount>` | Two matching symbols pay **2×** your bet, three pay **5×**. |
 | `/coinflip [amount] [choice]` | `!coinflip` or `!cf <amount> <heads\|tails>` | Free flip with no bet, or wager coins on heads/tails. |
 | `/trivia` | `!trivia` | Answer in chat within 15 seconds to win **40 coins**. |
 | `/guess` | `!guess` | Guess a number from 1-100 in 6 attempts by typing plain numbers in chat. Pays **100 coins** for a first-try win, down to **25**. |
 | `/rps choice` | `!rps <rock\|paper\|scissors>` | Rock paper scissors against Kaleia. |
+
+**Blackjack rules:** a fresh shuffled deck every hand, aces count as 1 or 11, and the dealer stands on all 17s. Your bet is held when the hand starts. **Double Down** (first move only, needs enough coins) doubles the bet, deals you exactly one card, then the dealer plays. Only the player who started the hand can press the buttons, and if you stop clicking for a minute Kaleia stands for you so your bet is always settled. One hand at a time per player.
 
 ### 🎭 Fun & utilities
 
@@ -258,7 +266,7 @@ Most settings are constants near the top of `index.js`:
 
 | File | Contents | Location |
 | --- | --- | --- |
-| `userData.json` | XP, levels, coin balances, daily-claim times | Railway volume (or next to `index.js` locally) |
+| `userData.json` | XP, levels, coin balances, daily-claim times, and streaks | Railway volume (or next to `index.js` locally) |
 | `reminders.json` | Pending reminders | Same folder as above |
 
 Suggested `.gitignore`:
@@ -278,7 +286,7 @@ These files change constantly while the bot runs, so keep them out of git. Other
 ## Known limitations
 
 - **The shop is display-only.** `/shop` lists items and prices but there's no `/buy` command yet.
-- **Blackjack is simplified.** It's a single instant hand with no hit/stand and cards valued 1-10.
+- **Blackjack is a single hand, no splits or insurance.** Your bet is held while you play, so if the bot restarts in the middle of a hand, that bet is lost.
 - **Gemini memory is temporary.** It resets on restart or redeploy and after 30 idle minutes. Images aren't remembered, only a note that one was attached.
 - **Support tickets** go to the first server the bot is in, so they're designed for a single-server bot.
 - **Google Search grounding:** Google's terms for grounding include displaying Search Suggestions, a widget a Discord bot can't render. The bot shows the searches and source links instead. Review Google's current terms if you use search beyond a personal server.
@@ -290,29 +298,7 @@ These files change constantly while the bot runs, so keep them out of git. Other
 ## License
 
 Released under the [MIT License](LICENSE).
-<<<<<<< HEAD
 
 ---
 
 Built with ❤️ using discord.js and Gemini.
-=======
-Copyright (c) 2026 TriLiCiT
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
->>>>>>> 69b488be12f46dfdba02930d8df1d6c833ff2d25

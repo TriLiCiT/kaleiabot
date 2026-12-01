@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-const { Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits, ApplicationCommandOptionType, MessageFlags } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits, ApplicationCommandOptionType, MessageFlags, ButtonStyle, ComponentType } = require('discord.js');
 const { GoogleGenAI } = require('@google/genai'); // Official Gemini SDK
 
 // Initialize Gemini Client
@@ -220,7 +220,9 @@ function initUser(userId) {
         level: 1,
         balance: 100, // 100 starting coins
         lastXpEarned: 0,
-        lastDaily: 0
+        lastDaily: 0,
+        streak: 0,
+        bestStreak: 0
     };
 
     if (!userData[userId]) {
@@ -450,7 +452,8 @@ client.on('messageCreate', async (message) => {
             fields: [
                 { name: 'Level', value: `\`${targetData.level}\``, inline: true },
                 { name: 'XP Progression', value: `\`${targetData.xp} / ${nextLevelXp} XP\``, inline: true },
-                { name: 'Coin Balance', value: `\`${targetData.balance} coins\``, inline: true }
+                { name: 'Coin Balance', value: `\`${targetData.balance} coins\``, inline: true },
+                { name: 'Daily Streak', value: streakText(targetData), inline: true }
             ],
             thumbnail: { url: target.displayAvatarURL({ dynamic: true }) }
         };
@@ -488,20 +491,9 @@ client.on('messageCreate', async (message) => {
     // 💰 ECONOMY COMMANDS
     // ----------------------------------------------------
     if (command === '!daily') {
-        const lastDaily = userData[userId].lastDaily || 0;
-        const cooldown = 24 * 60 * 60 * 1000; // 24 hours
-
-        if (now - lastDaily < cooldown) {
-            const remainingHours = Math.ceil((cooldown - (now - lastDaily)) / (1000 * 60 * 60));
-            return message.reply(`⏰ You have already claimed your daily reward! Please wait **${remainingHours} hours**.`);
-        }
-
-        const dailyReward = 100;
-        userData[userId].balance += dailyReward;
-        userData[userId].lastDaily = now;
-        saveData();
-
-        return message.reply(`🪙 You claimed your daily reward of **${dailyReward} coins**! New balance: **${userData[userId].balance} coins**.`);
+        const result = claimDaily(userId);
+        if (!result.claimed) return message.reply(dailyCooldownMessage(result));
+        return message.reply({ embeds: [dailyClaimEmbed(result)] });
     }
 
     if (command === '!balance' || command === '!bal') {
@@ -599,51 +591,10 @@ client.on('messageCreate', async (message) => {
         if (isNaN(bet) || bet <= 0) {
             return message.reply('🃏 Usage: `!blackjack <bet_amount>`');
         }
-        if (userData[userId].balance < bet) {
-            return message.reply('❌ You do not have enough coins to place that bet.');
-        }
+        const problem = blackjackStartProblem(userId, bet);
+        if (problem) return message.reply(problem);
 
-        const getCard = () => Math.floor(Math.random() * 10) + 1;
-        const playerCard1 = getCard();
-        const playerCard2 = getCard();
-        const playerTotal = playerCard1 + playerCard2;
-
-        const dealerCard1 = getCard();
-        const dealerCard2 = getCard();
-        const dealerTotal = dealerCard1 + dealerCard2;
-
-        let result = '';
-        let profit = 0;
-
-        if (playerTotal > 21) {
-            result = '💥 You Busted!';
-            profit = -bet;
-        } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
-            result = '🎉 You Won!';
-            profit = bet;
-        } else if (playerTotal === dealerTotal) {
-            result = '👔 Push! It\'s a tie.';
-            profit = 0;
-        } else {
-            result = '💔 Dealer Wins!';
-            profit = -bet;
-        }
-
-        userData[userId].balance += profit;
-        saveData();
-
-        const bjEmbed = {
-            color: profit > 0 ? 0x2ecc71 : (profit < 0 ? 0xe74c3c : 0xf1c40f),
-            title: '🃏 Blackjack Hand Results',
-            fields: [
-                { name: 'Your Cards', value: `\`${playerCard1} + ${playerCard2}\` (Total: **${playerTotal}**)`, inline: true },
-                { name: 'Dealer Cards', value: `\`${dealerCard1} + ${dealerCard2}\` (Total: **${dealerTotal}**)`, inline: true },
-                { name: 'Outcome', value: `${result}\n${profit >= 0 ? `+${profit}` : profit} coins` }
-            ],
-            footer: { text: `Updated Balance: ${userData[userId].balance} coins` }
-        };
-
-        return message.channel.send({ embeds: [bjEmbed] });
+        return startBlackjack(message.author, bet, (payload) => message.reply(payload));
     }
 
     // 🧠 TRIVIA GAME
@@ -1004,6 +955,348 @@ client.on('messageCreate', async (message) => {
 });
 
 // ====================================================
+// 🔥 DAILY REWARD & STREAKS
+// ====================================================
+const DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000;   // how often you can claim
+const STREAK_GRACE_MS = 48 * 60 * 60 * 1000;     // claim within this long of your last claim to keep your streak
+const DAILY_BASE_REWARD = 100;
+const STREAK_BONUS_PER_DAY = 10;                 // extra coins for each streak day after the first...
+const STREAK_BONUS_MAX_DAYS = 10;                // ...for up to this many days (bonus tops out at +100)
+const STREAK_MILESTONE_EVERY = 7;                // every 7th day of a streak...
+const STREAK_MILESTONE_BONUS = 250;              // ...pays this extra
+
+// Bonus coins for reaching a given streak day
+function streakRewardFor(streakDay) {
+    const streakBonus = Math.min(streakDay - 1, STREAK_BONUS_MAX_DAYS) * STREAK_BONUS_PER_DAY;
+    const milestoneBonus = streakDay % STREAK_MILESTONE_EVERY === 0 ? STREAK_MILESTONE_BONUS : 0;
+    return { streakBonus, milestoneBonus, total: DAILY_BASE_REWARD + streakBonus + milestoneBonus };
+}
+
+// The streak a user could still keep: 0 if they went more than 48 hours without claiming
+function activeStreak(user, now = Date.now()) {
+    const last = user.lastDaily || 0;
+    return last && now - last <= STREAK_GRACE_MS ? (user.streak || 0) : 0;
+}
+
+// Text for the rank embeds, e.g. "🔥 3 days (best 7)"
+function streakText(user, now = Date.now()) {
+    const current = activeStreak(user, now);
+    const best = Math.max(user.bestStreak || 0, current);
+    if (current === 0) return best > 0 ? `No active streak (best ${best})` : 'No streak yet. Try /daily!';
+    return `🔥 ${current} day${current === 1 ? '' : 's'} (best ${best})`;
+}
+
+// Tries to claim the daily reward. `now` can be passed in for testing.
+function claimDaily(userId, now = Date.now()) {
+    const user = userData[userId];
+    const last = user.lastDaily || 0;
+    const streak = user.streak || 0;
+
+    if (last && now - last < DAILY_COOLDOWN_MS) {
+        return { claimed: false, nextClaimAt: last + DAILY_COOLDOWN_MS, streakDeadline: last + STREAK_GRACE_MS, streak: activeStreak(user, now) };
+    }
+
+    const keptStreak = last !== 0 && now - last <= STREAK_GRACE_MS;
+    const newStreak = keptStreak ? streak + 1 : 1;
+    const { streakBonus, milestoneBonus, total } = streakRewardFor(newStreak);
+
+    user.balance += total;
+    user.lastDaily = now;
+    user.streak = newStreak;
+    user.bestStreak = Math.max(user.bestStreak || 0, newStreak);
+    saveData();
+
+    return {
+        claimed: true,
+        reward: total,
+        base: DAILY_BASE_REWARD,
+        streakBonus,
+        milestoneBonus,
+        streak: newStreak,
+        bestStreak: user.bestStreak,
+        broken: !keptStreak && streak > 1,
+        previousStreak: streak,
+        balance: user.balance,
+        tomorrow: streakRewardFor(newStreak + 1).total
+    };
+}
+
+// Message shown when someone tries to claim too early
+function dailyCooldownMessage(result) {
+    const next = Math.floor(result.nextClaimAt / 1000);
+    const deadline = Math.floor(result.streakDeadline / 1000);
+    let text = `⏰ You've already claimed your daily reward! You can claim again <t:${next}:R>.`;
+    if (result.streak > 0) text += `\n🔥 Your **${result.streak}-day streak** stays alive if you claim before <t:${deadline}:f>.`;
+    return text;
+}
+
+// Embed shown after a successful claim
+function dailyClaimEmbed(result) {
+    let breakdown = `**+${result.reward} coins**\n${result.base} base`;
+    if (result.streakBonus) breakdown += ` + ${result.streakBonus} streak bonus`;
+    if (result.milestoneBonus) breakdown += ` + ${result.milestoneBonus} for hitting ${result.streak} days 🎉`;
+
+    let description = `🔥 **Day ${result.streak} streak!**`;
+    if (result.broken) description += `\nYour ${result.previousStreak}-day streak ended since a day was missed, so you're starting fresh.`;
+
+    return {
+        color: 0xf1c40f,
+        title: '🪙 Daily Reward Claimed!',
+        description,
+        fields: [
+            { name: 'Reward', value: breakdown },
+            { name: 'Balance', value: `${result.balance} coins`, inline: true },
+            { name: 'Best Streak', value: `${result.bestStreak} day${result.bestStreak === 1 ? '' : 's'}`, inline: true }
+        ],
+        footer: { text: `Come back within 48 hours to keep your streak. Tomorrow's reward: ${result.tomorrow} coins` }
+    };
+}
+
+// ====================================================
+// 🃏 BLACKJACK (Hit / Stand / Double Down buttons)
+// ====================================================
+// A single 52-card deck is shuffled for every hand. The dealer stands on all 17s.
+// Blackjack pays 3:2, wins pay 1:1, ties push. Your bet is held when the hand starts and paid out when it ends.
+const BJ_IDLE_MS = 60 * 1000; // if you stop clicking for a minute, Kaleia stands for you
+const BJ_RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const BJ_SUITS = ['♠️', '♥️', '♦️', '♣️'];
+const activeBlackjackGames = new Set(); // userIds with a hand in progress
+
+function newBlackjackDeck() {
+    const deck = [];
+    for (const suit of BJ_SUITS) {
+        for (const rank of BJ_RANKS) deck.push({ rank, suit });
+    }
+    for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    return deck;
+}
+
+// Best total for a hand: aces count as 11 until that would bust, then 1
+function blackjackValue(hand) {
+    let total = 0;
+    let aces = 0;
+    for (const card of hand) {
+        if (card.rank === 'A') {
+            total += 11;
+            aces++;
+        } else if (card.rank === 'K' || card.rank === 'Q' || card.rank === 'J') {
+            total += 10;
+        } else {
+            total += parseInt(card.rank, 10);
+        }
+    }
+    while (total > 21 && aces > 0) {
+        total -= 10;
+        aces--;
+    }
+    return total;
+}
+
+const showHand = (hand) => hand.map(c => `\`${c.rank}${c.suit}\``).join(' ');
+
+function blackjackEmbed(game, { reveal = false, result = null } = {}) {
+    const playerTotal = blackjackValue(game.player);
+    const dealerTotal = blackjackValue(reveal ? game.dealer : [game.dealer[0]]);
+
+    return {
+        color: result ? result.color : 0x3498db,
+        title: '🃏 Blackjack',
+        description: result ? result.text : `Your move, **${game.username}**! Hit, Stand, or Double Down.`,
+        fields: [
+            { name: `Your hand (${playerTotal})`, value: showHand(game.player), inline: true },
+            {
+                name: reveal ? `Dealer's hand (${dealerTotal})` : `Dealer's hand (showing ${dealerTotal})`,
+                value: reveal ? showHand(game.dealer) : `${showHand([game.dealer[0]])} 🎴`,
+                inline: true
+            }
+        ],
+        footer: {
+            text: result
+                ? `${result.net >= 0 ? '+' : ''}${result.net} coins · Balance: ${userData[game.userId].balance} coins`
+                : `Bet: ${game.bet} coins${game.doubled ? ' (doubled)' : ''}`
+        }
+    };
+}
+
+function blackjackButtons(canDouble) {
+    const buttons = [
+        { type: ComponentType.Button, style: ButtonStyle.Success, label: 'Hit', custom_id: 'bj_hit' },
+        { type: ComponentType.Button, style: ButtonStyle.Primary, label: 'Stand', custom_id: 'bj_stand' }
+    ];
+    if (canDouble) {
+        buttons.push({ type: ComponentType.Button, style: ButtonStyle.Secondary, label: 'Double Down', custom_id: 'bj_double' });
+    }
+    return [{ type: ComponentType.ActionRow, components: buttons }];
+}
+
+// Pays out a finished hand and returns what to show. game.bet is the total committed (doubled if they doubled).
+function settleBlackjack(game, outcome) {
+    let payout = 0;
+    let text = '';
+    let color = 0xe74c3c;
+
+    switch (outcome) {
+        case 'blackjack':
+            payout = game.bet + Math.floor(game.bet * 1.5);
+            text = '🎉 **BLACKJACK!** Pays 3:2!';
+            color = 0x2ecc71;
+            break;
+        case 'win':
+            payout = game.bet * 2;
+            text = '🎉 **You win!**';
+            color = 0x2ecc71;
+            break;
+        case 'dealer_bust':
+            payout = game.bet * 2;
+            text = '💥 **Dealer busts. You win!**';
+            color = 0x2ecc71;
+            break;
+        case 'push':
+            payout = game.bet;
+            text = '🤝 **Push.** Your bet is returned.';
+            color = 0xf1c40f;
+            break;
+        case 'bust':
+            text = '💥 **You bust!**';
+            break;
+        default:
+            text = '💔 **Dealer wins.**';
+    }
+
+    userData[game.userId].balance += payout;
+    saveData();
+    game.finished = true;
+    activeBlackjackGames.delete(game.userId);
+    return { text, color, net: payout - game.bet };
+}
+
+// Dealer draws to 17 and the hand is settled
+function playDealerAndSettle(game) {
+    while (blackjackValue(game.dealer) < 17) game.dealer.push(game.deck.pop());
+    const player = blackjackValue(game.player);
+    const dealer = blackjackValue(game.dealer);
+
+    let outcome = 'lose';
+    if (dealer > 21) outcome = 'dealer_bust';
+    else if (player > dealer) outcome = 'win';
+    else if (player === dealer) outcome = 'push';
+    return settleBlackjack(game, outcome);
+}
+
+// Returns a message explaining why a hand can't start, or null if it's fine
+function blackjackStartProblem(userId, bet) {
+    if (activeBlackjackGames.has(userId)) {
+        return '🃏 You already have a blackjack hand in progress! Finish it first (or give it a minute and I\'ll stand for you).';
+    }
+    if (userData[userId].balance < bet) return '❌ You do not have enough coins to place that bet.';
+    return null;
+}
+
+// Runs one hand. `send(payload)` must post a message and return it (used by both the ! and / versions).
+// deckOverride lets tests deal a fixed hand.
+async function startBlackjack(user, bet, send, deckOverride = null) {
+    const game = {
+        userId: user.id,
+        username: user.username,
+        bet,
+        doubled: false,
+        finished: false,
+        deck: deckOverride || newBlackjackDeck(),
+        player: [],
+        dealer: []
+    };
+
+    // The bet is held until the hand ends
+    userData[user.id].balance -= bet;
+    saveData();
+    activeBlackjackGames.add(user.id);
+
+    try {
+        game.player.push(game.deck.pop(), game.deck.pop());
+        game.dealer.push(game.deck.pop(), game.deck.pop());
+
+        // Naturals are settled immediately
+        const playerNatural = blackjackValue(game.player) === 21;
+        const dealerNatural = blackjackValue(game.dealer) === 21;
+        if (playerNatural || dealerNatural) {
+            const outcome = playerNatural && dealerNatural ? 'push' : (playerNatural ? 'blackjack' : 'lose');
+            const result = settleBlackjack(game, outcome);
+            await send({ embeds: [blackjackEmbed(game, { reveal: true, result })] });
+            return;
+        }
+
+        const canDouble = userData[user.id].balance >= game.bet;
+        const msg = await send({ embeds: [blackjackEmbed(game)], components: blackjackButtons(canDouble) });
+
+        const collector = msg.createMessageComponentCollector({
+            componentType: ComponentType.Button,
+            idle: BJ_IDLE_MS,
+            filter: (i) => {
+                if (i.user.id !== game.userId) {
+                    i.reply({ content: "🃏 This isn't your hand! Start your own with `/blackjack`.", flags: EPHEMERAL }).catch(() => {});
+                    return false;
+                }
+                return true;
+            }
+        });
+
+        collector.on('collect', async (i) => {
+            try {
+                if (game.finished) return;
+                let result = null;
+
+                if (i.customId === 'bj_hit') {
+                    game.player.push(game.deck.pop());
+                    const total = blackjackValue(game.player);
+                    if (total > 21) result = settleBlackjack(game, 'bust');
+                    else if (total === 21) result = playDealerAndSettle(game); // 21 can't improve, so stand automatically
+                } else if (i.customId === 'bj_stand') {
+                    result = playDealerAndSettle(game);
+                } else if (i.customId === 'bj_double') {
+                    if (game.player.length !== 2 || userData[game.userId].balance < game.bet) {
+                        return i.reply({ content: "🃏 You can't double down right now.", flags: EPHEMERAL });
+                    }
+                    userData[game.userId].balance -= game.bet; // second bet, held with the first
+                    game.bet *= 2;
+                    game.doubled = true;
+                    game.player.push(game.deck.pop()); // exactly one more card
+                    result = blackjackValue(game.player) > 21 ? settleBlackjack(game, 'bust') : playDealerAndSettle(game);
+                }
+
+                if (result) {
+                    collector.stop('finished');
+                    await i.update({ embeds: [blackjackEmbed(game, { reveal: true, result })], components: [] });
+                } else {
+                    await i.update({ embeds: [blackjackEmbed(game)], components: blackjackButtons(false) });
+                }
+            } catch (err) {
+                console.error('Blackjack button error:', err);
+            }
+        });
+
+        collector.on('end', async () => {
+            if (game.finished) return;
+            // They stopped clicking (or the message was deleted): stand for them so the bet is always settled
+            const result = playDealerAndSettle(game);
+            result.text = `⏰ Time's up, so I stood for you.\n${result.text}`;
+            await msg.edit({ embeds: [blackjackEmbed(game, { reveal: true, result })], components: [] }).catch(() => {});
+        });
+    } catch (err) {
+        // Something went wrong before the hand got going: give the bet back so nobody loses coins to a bug
+        console.error('Blackjack error:', err);
+        if (!game.finished) {
+            game.finished = true;
+            userData[user.id].balance += game.bet;
+            saveData();
+            activeBlackjackGames.delete(user.id);
+        }
+    }
+}
+
+// ====================================================
 // ⏰ REMINDERS & 📝 SUMMARIES
 // ====================================================
 // Reminders are saved to reminders.json (on the Railway volume), so they survive redeploys.
@@ -1213,7 +1506,7 @@ function buildAboutEmbed(user) {
         fields: [
             {
                 name: '🎮 Interactive Mini-Games',
-                value: '• `!blackjack <bet>` - Play a hand of Blackjack vs Dealer\n• `!trivia` - You think your a know-it-all?\n• `!guess` - Guess the number fool!\n• `!cf <bet> <heads|tails>` - Bet on a coin flip\n• `!slots <amount>` - Be a fool & play SLOTS!'
+                value: '• `!blackjack <bet>` - Blackjack with Hit / Stand / Double Down buttons\n• `!trivia` - You think your a know-it-all?\n• `!guess` - Guess the number fool!\n• `!cf <bet> <heads|tails>` - Bet on a coin flip\n• `!slots <amount>` - Be a fool & play SLOTS!'
             },
             {
                 name: '🎫 DM & Support System',
@@ -1225,7 +1518,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '💰 Virtual Economy',
-                value: '• `!daily` - Claim daily coin bonus\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
+                value: '• `!daily` - Claim daily coins (build a streak for bigger rewards!)\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
             },
             {
                 name: '🤖 Gemini AI',
@@ -1271,7 +1564,7 @@ const slashCommands = [
     { name: 'leaderboard', description: 'View the top 10 server chatters' },
 
     // 💰 Economy
-    { name: 'daily', description: 'Claim your daily coin bonus' },
+    { name: 'daily', description: 'Claim your daily coins (keep a streak for bigger rewards!)' },
     { name: 'balance', description: 'Check your coin balance', options: [userOption('Check someone else instead')] },
     {
         name: 'pay',
@@ -1291,7 +1584,7 @@ const slashCommands = [
     },
     {
         name: 'blackjack',
-        description: 'Play a hand of blackjack vs the dealer',
+        description: 'Play blackjack with Hit, Stand, and Double Down buttons',
         options: [{ name: 'bet', description: 'Coins to bet', type: Opt.Integer, required: true, minValue: 1 }]
     },
     { name: 'trivia', description: 'Answer a trivia question for coins' },
@@ -1482,7 +1775,8 @@ const slashHandlers = {
                 fields: [
                     { name: 'Level', value: `\`${stats.level}\``, inline: true },
                     { name: 'XP Progression', value: `\`${stats.xp} / ${stats.level * 100} XP\``, inline: true },
-                    { name: 'Coin Balance', value: `\`${stats.balance} coins\``, inline: true }
+                    { name: 'Coin Balance', value: `\`${stats.balance} coins\``, inline: true },
+                    { name: 'Daily Streak', value: streakText(stats), inline: true }
                 ],
                 thumbnail: { url: target.displayAvatarURL({ size: 256 }) }
             }]
@@ -1520,22 +1814,9 @@ const slashHandlers = {
     // 💰 ECONOMY
     // ----------------------------------------------------
     async daily(interaction) {
-        const userId = interaction.user.id;
-        const now = Date.now();
-        const cooldown = 24 * 60 * 60 * 1000; // 24 hours
-        const lastDaily = userData[userId].lastDaily || 0;
-
-        if (now - lastDaily < cooldown) {
-            const remainingHours = Math.ceil((cooldown - (now - lastDaily)) / (1000 * 60 * 60));
-            return interaction.reply({ content: `⏰ You have already claimed your daily reward! Please wait **${remainingHours} hours**.`, flags: EPHEMERAL });
-        }
-
-        const dailyReward = 100;
-        userData[userId].balance += dailyReward;
-        userData[userId].lastDaily = now;
-        saveData();
-
-        return interaction.reply(`🪙 You claimed your daily reward of **${dailyReward} coins**! New balance: **${userData[userId].balance} coins**.`);
+        const result = claimDaily(interaction.user.id);
+        if (!result.claimed) return interaction.reply({ content: dailyCooldownMessage(result), flags: EPHEMERAL });
+        return interaction.reply({ embeds: [dailyClaimEmbed(result)] });
     },
 
     async balance(interaction) {
@@ -1623,52 +1904,13 @@ const slashHandlers = {
     },
 
     async blackjack(interaction) {
-        const userId = interaction.user.id;
         const bet = interaction.options.getInteger('bet', true);
-        if (userData[userId].balance < bet) {
-            return interaction.reply({ content: '❌ You do not have enough coins to place that bet.', flags: EPHEMERAL });
-        }
+        const problem = blackjackStartProblem(interaction.user.id, bet);
+        if (problem) return interaction.reply({ content: problem, flags: EPHEMERAL });
 
-        const getCard = () => Math.floor(Math.random() * 10) + 1;
-        const playerCard1 = getCard();
-        const playerCard2 = getCard();
-        const playerTotal = playerCard1 + playerCard2;
-
-        const dealerCard1 = getCard();
-        const dealerCard2 = getCard();
-        const dealerTotal = dealerCard1 + dealerCard2;
-
-        let result = '';
-        let profit = 0;
-
-        if (playerTotal > 21) {
-            result = '💥 You Busted!';
-            profit = -bet;
-        } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
-            result = '🎉 You Won!';
-            profit = bet;
-        } else if (playerTotal === dealerTotal) {
-            result = "👔 Push! It's a tie.";
-            profit = 0;
-        } else {
-            result = '💔 Dealer Wins!';
-            profit = -bet;
-        }
-
-        userData[userId].balance += profit;
-        saveData();
-
-        return interaction.reply({
-            embeds: [{
-                color: profit > 0 ? 0x2ecc71 : (profit < 0 ? 0xe74c3c : 0xf1c40f),
-                title: '🃏 Blackjack Hand Results',
-                fields: [
-                    { name: 'Your Cards', value: `\`${playerCard1} + ${playerCard2}\` (Total: **${playerTotal}**)`, inline: true },
-                    { name: 'Dealer Cards', value: `\`${dealerCard1} + ${dealerCard2}\` (Total: **${dealerTotal}**)`, inline: true },
-                    { name: 'Outcome', value: `${result}\n${profit >= 0 ? `+${profit}` : profit} coins` }
-                ],
-                footer: { text: `Updated Balance: ${userData[userId].balance} coins` }
-            }]
+        return startBlackjack(interaction.user, bet, async (payload) => {
+            await interaction.reply(payload);
+            return interaction.fetchReply();
         });
     },
 
