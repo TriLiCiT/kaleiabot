@@ -894,6 +894,29 @@ client.on('messageCreate', async (message) => {
         });
     }
 
+    if (command === '!say') {
+        if (!message.member?.permissions.has(PermissionFlagsBits.ManageMessages)) {
+            return message.reply('❌ You do not have permission to use this command.');
+        }
+
+        // Optional channel as the first word: !say #announcements Hello everyone!
+        const channelMatch = args[0]?.match(/^<#(\d+)>$/);
+        const target = channelMatch ? message.guild.channels.cache.get(channelMatch[1]) : message.channel;
+        const text = args.slice(channelMatch ? 1 : 0).join(' ').trim();
+        if (!text) return message.reply('Usage: `!say [#channel] <message>`');
+
+        const result = await sendAsBot(message.member, target, text);
+        if (result.error) return message.reply(result.error);
+
+        // Tidy up: remove the command message when posting in the same channel, otherwise confirm
+        if (target.id === message.channel.id) {
+            await message.delete().catch(() => {});
+        } else {
+            await message.reply(`✅ Sent in <#${target.id}>.`);
+        }
+        return;
+    }
+
     const isMentioned = message.mentions.has(client.user) && !message.mentions.everyone;
     if (command === '!ask' || command === '!search' || isMentioned) {
         let userPrompt = message.content;
@@ -1222,7 +1245,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🛡️ Moderation',
-                value: '• `!kick @user [reason]` | `!clear <1-99>`'
+                value: '• `!kick @user [reason]` | `!clear <1-99>` | `!say [#channel] <message>`'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }
@@ -1364,6 +1387,14 @@ const slashCommands = [
         options: [{ name: 'amount', description: 'How many messages (1-99)', type: Opt.Integer, required: true, minValue: 1, maxValue: 99 }]
     },
     {
+        name: 'say',
+        description: 'Make Kaleia post a message in a channel',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            { name: 'message', description: 'What should Kaleia say? (type \\n for a new line)', type: Opt.String, required: true, maxLength: 2000 },
+            { name: 'channel', description: 'Where to post it (default: this channel)', type: Opt.Channel, channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement] }
+        ]
+    },    {
         name: 'reply',
         description: 'Reply to a support ticket (DMs the user)',
         defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
@@ -1374,6 +1405,36 @@ const slashCommands = [
     }
 ];
 
+// Posts a message as the bot in a channel, after checking that BOTH the staff member and the bot are allowed to post there
+async function sendAsBot(member, channel, text) {
+    if (!channel || !channel.isTextBased() || !channel.permissionsFor) {
+        return { error: '❌ I can only post in server text channels.' };
+    }
+    if (!text || text.length > 2000) return { error: '📝 Your message needs to be 1-2000 characters.' };
+
+    const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
+    const memberPerms = channel.permissionsFor(member);
+    if (!memberPerms?.has(needed)) {
+        return { error: `❌ You can't send messages in <#${channel.id}>, so I can't post there on your behalf either.` };
+    }
+    if (!channel.permissionsFor(channel.guild.members.me)?.has(needed)) {
+        return { error: `❌ I don't have permission to send messages in <#${channel.id}>.` };
+    }
+
+    // Staff can only ping what they could ping themselves: users always, @everyone/@here/roles only with Mention Everyone
+    const allowedMentions = memberPerms.has(PermissionFlagsBits.MentionEveryone)
+        ? { parse: ['users', 'roles', 'everyone'] }
+        : { parse: ['users'] };
+
+    try {
+        const sent = await channel.send({ content: text, allowedMentions });
+        console.log(`📢 ${member.user.tag} made me post in #${channel.name}`);
+        return { url: sent.url };
+    } catch (err) {
+        console.error('sendAsBot error:', err);
+        return { error: `⚠️ I couldn't send that message in <#${channel.id}>. Check my permissions there.` };
+    }
+}
 const slashHandlers = {
     // ----------------------------------------------------
     // 🤖 GEMINI AI
@@ -1907,6 +1968,19 @@ const slashHandlers = {
         return interaction.reply({ content: `🧹 Deleted **${deleted.size}** messages.`, flags: EPHEMERAL });
     },
 
+    async say(interaction) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+            return interaction.reply({ content: '❌ You do not have permission to use this command.', flags: EPHEMERAL });
+        }
+
+        const target = interaction.options.getChannel('channel') || interaction.channel;
+        // Slash text boxes are single-line, so let people type \n for a line break
+        const text = interaction.options.getString('message', true).replace(/\\n/g, '\n').trim();
+
+        const result = await sendAsBot(interaction.member, target, text);
+        if (result.error) return interaction.reply({ content: result.error, flags: EPHEMERAL });
+        return interaction.reply({ content: `✅ Sent in <#${target.id}>: ${result.url}`, flags: EPHEMERAL });
+    },
     async reply(interaction) {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
             return interaction.reply({ content: '❌ You do not have permission to reply to support tickets.', flags: EPHEMERAL });
