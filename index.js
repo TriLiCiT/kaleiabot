@@ -2,7 +2,7 @@ const path = require('path');
 const fs = require('fs');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
-const { Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, ChannelType, PermissionFlagsBits, ApplicationCommandOptionType, MessageFlags } = require('discord.js');
 const { GoogleGenAI } = require('@google/genai'); // Official Gemini SDK
 
 // Initialize Gemini Client
@@ -27,6 +27,89 @@ function splitMessage(text, maxLength = 1900) {
     }
     if (remaining.length) chunks.push(remaining);
     return chunks;
+}
+
+// --- GEMINI HELPERS (shared by !ask, !search, @mentions, and /ask) ---
+const GEMINI_MODEL = 'gemini-3.8-flash';
+
+// Google Search grounding is billed per search the model runs (Gemini 3 models), so it's opt-in:
+// `/ask search:True` or `!search <question>`. Change to true to search on every question.
+const SEARCH_BY_DEFAULT = false;
+
+// AI replies can never ping @everyone/@here/roles (the person being replied to still gets pinged)
+const AI_ALLOWED_MENTIONS = { parse: [], repliedUser: true };
+
+// Image input limits
+const SUPPORTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_IMAGES_PER_QUESTION = 3;
+
+// Returns 0 if the user can ask now (and starts their cooldown), otherwise the seconds left to wait
+function checkAskCooldown(userId) {
+    const now = Date.now();
+    const last = askCooldowns.get(userId) || 0;
+    if (now - last < ASK_COOLDOWN_MS) {
+        return Math.ceil((ASK_COOLDOWN_MS - (now - last)) / 1000);
+    }
+    askCooldowns.set(userId, now);
+    return 0;
+}
+
+// Picks the usable images out of a list of Discord attachments.
+// `problem` is only set when there were attachments but none of them were usable images.
+function getImageParts(attachments) {
+    const images = [];
+    const problems = [];
+    for (const a of attachments) {
+        const type = (a.contentType || '').split(';')[0].trim().toLowerCase();
+        if (!SUPPORTED_IMAGE_TYPES.includes(type)) {
+            problems.push('🖼️ I can only look at PNG, JPEG, WEBP, or HEIC images right now.');
+        } else if (a.size > MAX_IMAGE_BYTES) {
+            problems.push('🖼️ That image is too big — please keep it under 10 MB.');
+        } else {
+            images.push({ url: a.url, mimeType: type });
+        }
+    }
+    return {
+        images: images.slice(0, MAX_IMAGES_PER_QUESTION),
+        problem: images.length === 0 ? (problems[0] || null) : null
+    };
+}
+
+// Sends a question (plus optional images, plus optional Google Search) to Gemini and returns the reply text
+async function askGemini({ prompt, images = [], useSearch = false }) {
+    // Image parts go first, then the text prompt
+    const parts = [];
+    for (const img of images) {
+        const res = await fetch(img.url, { signal: AbortSignal.timeout(15000) });
+        if (!res.ok) throw new Error(`Image download failed (${res.status})`);
+        const data = Buffer.from(await res.arrayBuffer()).toString('base64');
+        parts.push({ inlineData: { mimeType: img.mimeType, data } });
+    }
+    parts.push({ text: prompt });
+
+    const config = { systemInstruction: KALEIA_SYSTEM_PROMPT };
+    if (useSearch) config.tools = [{ googleSearch: {} }];
+
+    const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: [{ role: 'user', parts }],
+        config,
+    });
+
+    // Gemini can return empty text (e.g. a blocked response), so callers should handle ''
+    let text = (response.text || '').trim();
+    if (!text) return '';
+
+    // When Search was used, show what was searched and link the top sources
+    if (useSearch) {
+        const meta = response.candidates?.[0]?.groundingMetadata;
+        const queries = (meta?.webSearchQueries || []).slice(0, 3);
+        const sources = (meta?.groundingChunks || []).map(c => c.web).filter(w => w?.uri).slice(0, 3);
+        if (queries.length) text += `\n\n🔎 *Searched:* ${queries.join(' • ')}`;
+        if (sources.length) text += `\n${sources.map(s => `[${s.title || 'Source'}](<${s.uri}>)`).join(' • ')}`;
+    }
+    return text;
 }
 
 const client = new Client({
@@ -116,9 +199,22 @@ async function getWeather(location) {
     }
 }
 
+// --- GLOBAL ERROR HANDLERS ---
+// Keeps one bad promise/command from taking the whole bot down
+process.on('unhandledRejection', (error) => {
+    console.error('Unhandled promise rejection:', error);
+});
+process.on('uncaughtException', (error) => {
+    console.error('Uncaught exception:', error);
+});
+client.on('error', (error) => {
+    console.error('Discord client error:', error);
+});
+
 // Bot Ready Event
-client.once('clientReady', () => {
+client.once('clientReady', async () => {
     console.log(`🤖 Bot logged in as ${client.user.tag}!`);
+    await registerSlashCommands();
 });
 
 // --- EVENT: PRIVATE WELCOME DM FOR NEW MEMBERS ---
@@ -497,13 +593,7 @@ client.on('messageCreate', async (message) => {
 
     // 🧠 TRIVIA GAME
     if (command === '!trivia') {
-        const questions = [
-            { q: 'Which planet in our solar system is known as the Red Planet?', a: 'mars' },
-            { q: 'What is the chemical symbol for Gold?', a: 'au' },
-            { q: 'Which programming language shares its name with an island in Indonesia?', a: 'java' },
-            { q: 'How many sides does an octagon have?', a: '8' },
-            { q: 'What is the capital city of Japan?', a: 'tokyo' }
-        ];
+        const questions = TRIVIA_QUESTIONS;
 
         const randomQ = questions[Math.floor(Math.random() * questions.length)];
         message.channel.send(`🧠 **Trivia Time!** You have 15 seconds to answer:\n> **${randomQ.q}**`);
@@ -697,46 +787,43 @@ client.on('messageCreate', async (message) => {
     // 🤖 GEMINI AI CHAT COMMAND
     // ----------------------------------------------------
     const isMentioned = message.mentions.has(client.user) && !message.mentions.everyone;
-    if (command === '!ask' || isMentioned) {
+    if (command === '!ask' || command === '!search' || isMentioned) {
         let userPrompt = message.content;
-        if (command === '!ask') {
+        if (command === '!ask' || command === '!search') {
             userPrompt = args.join(' ');
         } else {
             userPrompt = userPrompt.replace(/<@!?\d+>/g, '').trim();
         }
 
+        // Images attached to the message (optional)
+        const { images, problem } = getImageParts(message.attachments.values());
+        if (problem) return message.reply(problem);
+
         if (!userPrompt) {
-            return message.reply('Hit me with a question. Example: `!ask How do I convert C to F?`');
+            if (images.length === 0) {
+                return message.reply('Hit me with a question. Example: `!ask How do I convert C to F?`\nYou can attach an image to ask about it, or use `!search <question>` for live Google results.');
+            }
+            userPrompt = 'Describe this image.';
         }
 
         // Per-user cooldown so nobody can spam the Gemini API
-        const askNow = Date.now();
-        const lastAsk = askCooldowns.get(message.author.id) || 0;
-        if (askNow - lastAsk < ASK_COOLDOWN_MS) {
-            const waitSecs = Math.ceil((ASK_COOLDOWN_MS - (askNow - lastAsk)) / 1000);
-            return message.reply(`⏳ Slow down! Try again in ${waitSecs}s.`);
-        }
-        askCooldowns.set(message.author.id, askNow);
+        const waitSecs = checkAskCooldown(message.author.id);
+        if (waitSecs) return message.reply(`⏳ Slow down! Try again in ${waitSecs}s.`);
+
+        const useSearch = command === '!search' || SEARCH_BY_DEFAULT;
 
         try {
             await message.channel.sendTyping();
-            const response = await ai.models.generateContent({
-                model: 'gemini-3.6-flash',
-                contents: userPrompt,
-                config: { systemInstruction: KALEIA_SYSTEM_PROMPT },
-            });
-
-            // Gemini can return empty text (e.g. a blocked response), so guard against it
-            const replyText = (response.text || '').trim();
+            const replyText = await askGemini({ prompt: userPrompt, images, useSearch });
             if (!replyText) {
                 return message.reply("🤔 I couldn't come up with a response to that one. Try rephrasing it!");
             }
 
             // Send long answers as multiple messages instead of cutting them off
             const chunks = splitMessage(replyText);
-            await message.reply(chunks[0]);
+            await message.reply({ content: chunks[0], allowedMentions: AI_ALLOWED_MENTIONS });
             for (const chunk of chunks.slice(1)) {
-                await message.channel.send(chunk);
+                await message.channel.send({ content: chunk, allowedMentions: AI_ALLOWED_MENTIONS });
             }
             return;
         } catch (error) {
@@ -779,48 +866,705 @@ client.on('messageCreate', async (message) => {
     // !about / !help COMMAND
     // ----------------------------------------------------
     if (command === '!about' || command === '!help') {
-        const aboutEmbed = {
-            color: 0x3498db,
-            title: '🤖 About Kaleia',
-            description: `Hello ${message.author}! **Kaleia** is a multi-purpose Discord bot designed with love to enhance your server experience with Gemini, weather updates, DM support, server economy, interactive mini-games, and moderation tools. Built with love by TriLiCiT!`,
-            fields: [
-                {
-                    name: '🎮 Interactive Mini-Games',
-                    value: '• `!blackjack <bet>` - Play a hand of Blackjack vs Dealer\n• `!trivia` - You think your a know-it-all?\n• `!guess` - Guess the number fool!\n• `!cf <bet> <heads|tails>` - Bet on a coin flip\n• `!slots <amount>` - Be a fool & play SLOTS!'
-                },
-                {
-                    name: '🎫 DM & Support System',
-                    value: '• **DM the bot** to create a private message for TriLiCiT. \n• `!reply <userId> <msg>` - TriLiCiT will respond with 24/hrs if needed.'
-                },
-                {
-                    name: '🎵 Leveling & XP',
-                    value: '• `!rank [@user]` - Check level & XP\n• `!leaderboard` - View top server chatters'
-                },
-                {
-                    name: '💰 Virtual Economy',
-                    value: '• `!daily` - Claim daily coin bonus\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
-                },
-                 {
-                    name: '🤖 Gemini AI',
-                    value: '• `!ask <question>` or `@Kaleia <question>` - Kaleia is currently binded with Gemini-3.6-Flash-Extended! `Please NOTE that due to Discord restrictions, Kaleias feedback within the server can and will be limited. If you need further details, please **DM Kaleia** your question.`'
-                },
-                {
-                    name: '🎭 Fun & Utilities',
-                    value: '• `!8ball <question>` | `!roll` | `!avatar` | `!poll` | `!rps`'
-                },
-                {
-                    name: '📊 Server Info & Weather',
-                    value: '• `!serverinfo` | `!userinfo` | `!weather [city]`'
-                },
-                {
-                    name: '🛡️ Moderation',
-                    value: '• `!kick @user [reason]` | `!clear <1-99>`'
-                }
-            ],
-            footer: { text: 'Developed by TriLiCiT.' }
-        };
+        const aboutEmbed = buildAboutEmbed(message.author);
 
         return message.channel.send({ content: `${message.author}`, embeds: [aboutEmbed] });
+    }
+});
+
+// ====================================================
+// ⚡ SLASH COMMANDS
+// ====================================================
+// The ! commands still work. These are the same features as / commands (type "/" in Discord).
+// Global slash commands can take a little while to appear the first time they're registered.
+const Opt = ApplicationCommandOptionType;
+const EPHEMERAL = MessageFlags.Ephemeral;
+
+// Slash commands that also work in DMs with the bot (everything else is server-only)
+const DM_OK_COMMANDS = new Set(['ask', 'rank', 'balance', 'weather', 'help']);
+
+const TRIVIA_QUESTIONS = [
+        { q: 'Which planet in our solar system is known as the Red Planet?', a: 'mars' },
+        { q: 'What is the chemical symbol for Gold?', a: 'au' },
+        { q: 'Which programming language shares its name with an island in Indonesia?', a: 'java' },
+        { q: 'How many sides does an octagon have?', a: '8' },
+        { q: 'What is the capital city of Japan?', a: 'tokyo' }
+];
+
+// Builds the !about / !help / /help embed
+function buildAboutEmbed(user) {
+    return {
+        color: 0x3498db,
+        title: '🤖 About Kaleia',
+        description: `Hello ${user}! **Kaleia** is a multi-purpose Discord bot designed with love to enhance your server experience with Gemini, weather updates, DM support, server economy, interactive mini-games, and moderation tools. Built with love by TriLiCiT!\n\n✨ **Tip:** Almost every command also works as a slash command. Just type \`/\` to see them all!`,
+        fields: [
+            {
+                name: '🎮 Interactive Mini-Games',
+                value: '• `!blackjack <bet>` - Play a hand of Blackjack vs Dealer\n• `!trivia` - You think your a know-it-all?\n• `!guess` - Guess the number fool!\n• `!cf <bet> <heads|tails>` - Bet on a coin flip\n• `!slots <amount>` - Be a fool & play SLOTS!'
+            },
+            {
+                name: '🎫 DM & Support System',
+                value: '• **DM the bot** to create a private message for TriLiCiT. \n• `!reply <userId> <msg>` - TriLiCiT will respond with 24/hrs if needed.'
+            },
+            {
+                name: '🎵 Leveling & XP',
+                value: '• `!rank [@user]` - Check level & XP\n• `!leaderboard` - View top server chatters'
+            },
+            {
+                name: '💰 Virtual Economy',
+                value: '• `!daily` - Claim daily coin bonus\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
+            },
+            {
+                name: '🤖 Gemini AI',
+                value: '• `/ask`, `!ask <question>`, or `@Kaleia <question>` - Chat with Kaleia, powered by Gemini 3.8 Flash!\n• **Attach an image** to your question and Kaleia will look at it.\n• `/ask search:True` or `!search <question>` - Adds live Google Search for up-to-date answers.'
+            },
+            {
+                name: '🎭 Fun & Utilities',
+                value: '• `!8ball <question>` | `!roll` | `!avatar` | `!poll` | `!rps`'
+            },
+            {
+                name: '📊 Server Info & Weather',
+                value: '• `!serverinfo` | `!userinfo` | `!weather [city]`'
+            },
+            {
+                name: '🛡️ Moderation',
+                value: '• `!kick @user [reason]` | `!clear <1-99>`'
+            }
+        ],
+        footer: { text: 'Developed by TriLiCiT.' }
+    };
+}
+
+const userOption = (description) => ({ name: 'user', description, type: Opt.User });
+
+const slashCommands = [
+    // 🤖 Gemini AI
+    {
+        name: 'ask',
+        description: 'Ask Kaleia (Gemini AI) a question',
+        options: [
+            { name: 'question', description: 'What do you want to ask?', type: Opt.String, required: true },
+            { name: 'image', description: 'Attach an image for Kaleia to look at', type: Opt.Attachment },
+            { name: 'search', description: 'Use Google Search for up-to-date answers', type: Opt.Boolean }
+        ]
+    },
+
+    // 🎵 Leveling
+    { name: 'rank', description: 'Check your level and XP', options: [userOption('Check someone else instead')] },
+    { name: 'leaderboard', description: 'View the top 10 server chatters' },
+
+    // 💰 Economy
+    { name: 'daily', description: 'Claim your daily coin bonus' },
+    { name: 'balance', description: 'Check your coin balance', options: [userOption('Check someone else instead')] },
+    {
+        name: 'pay',
+        description: 'Send coins to another member',
+        options: [
+            { name: 'user', description: 'Who to pay', type: Opt.User, required: true },
+            { name: 'amount', description: 'How many coins', type: Opt.Integer, required: true, minValue: 1 }
+        ]
+    },
+    { name: 'shop', description: 'View the server item & role shop' },
+
+    // 🎮 Games
+    {
+        name: 'slots',
+        description: 'Play the slot machine',
+        options: [{ name: 'amount', description: 'Coins to bet', type: Opt.Integer, required: true, minValue: 1 }]
+    },
+    {
+        name: 'blackjack',
+        description: 'Play a hand of blackjack vs the dealer',
+        options: [{ name: 'bet', description: 'Coins to bet', type: Opt.Integer, required: true, minValue: 1 }]
+    },
+    { name: 'trivia', description: 'Answer a trivia question for coins' },
+    { name: 'guess', description: 'Guess a number between 1 and 100 for coins' },
+    {
+        name: 'coinflip',
+        description: 'Flip a coin (add a bet to gamble)',
+        options: [
+            { name: 'amount', description: 'Coins to bet (leave empty for a free flip)', type: Opt.Integer, minValue: 1 },
+            {
+                name: 'choice',
+                description: 'Heads or tails (needed when betting)',
+                type: Opt.String,
+                choices: [{ name: 'Heads', value: 'heads' }, { name: 'Tails', value: 'tails' }]
+            }
+        ]
+    },
+    {
+        name: 'rps',
+        description: 'Play rock paper scissors against Kaleia',
+        options: [{
+            name: 'choice',
+            description: 'Your move',
+            type: Opt.String,
+            required: true,
+            choices: [{ name: 'Rock', value: 'rock' }, { name: 'Paper', value: 'paper' }, { name: 'Scissors', value: 'scissors' }]
+        }]
+    },
+
+    // 🎭 Fun & utilities
+    {
+        name: '8ball',
+        description: 'Ask the magic 8-ball a question',
+        options: [{ name: 'question', description: 'Your question', type: Opt.String, required: true }]
+    },
+    {
+        name: 'roll',
+        description: 'Roll a die',
+        options: [{ name: 'sides', description: 'Number of sides (default 6)', type: Opt.Integer, minValue: 2, maxValue: 1000 }]
+    },
+    { name: 'avatar', description: "Show someone's avatar", options: [userOption('Whose avatar (default: you)')] },
+    {
+        name: 'poll',
+        description: 'Start a 👍/👎 poll',
+        options: [{ name: 'question', description: 'What are you asking?', type: Opt.String, required: true }]
+    },
+    { name: 'serverinfo', description: 'Show server stats' },
+    { name: 'userinfo', description: 'Show info about a member', options: [userOption('Which member (default: you)')] },
+    {
+        name: 'weather',
+        description: 'Get the current weather',
+        options: [{ name: 'location', description: 'City, ST or zip code (empty = server defaults)', type: Opt.String }]
+    },
+    { name: 'help', description: 'See what Kaleia can do' },
+
+    // 🛡️ Staff
+    {
+        name: 'kick',
+        description: 'Kick a member',
+        defaultMemberPermissions: PermissionFlagsBits.KickMembers,
+        options: [
+            { name: 'user', description: 'Who to kick', type: Opt.User, required: true },
+            { name: 'reason', description: 'Why they are being kicked', type: Opt.String }
+        ]
+    },
+    {
+        name: 'clear',
+        description: 'Bulk delete recent messages in this channel',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [{ name: 'amount', description: 'How many messages (1-99)', type: Opt.Integer, required: true, minValue: 1, maxValue: 99 }]
+    },
+    {
+        name: 'reply',
+        description: 'Reply to a support ticket (DMs the user)',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            { name: 'user_id', description: 'The user ID shown on the ticket', type: Opt.String, required: true },
+            { name: 'message', description: 'Your reply', type: Opt.String, required: true }
+        ]
+    }
+];
+
+const slashHandlers = {
+    // ----------------------------------------------------
+    // 🤖 GEMINI AI
+    // ----------------------------------------------------
+    async ask(interaction) {
+        const question = interaction.options.getString('question', true);
+        const attachment = interaction.options.getAttachment('image');
+        const useSearch = interaction.options.getBoolean('search') ?? SEARCH_BY_DEFAULT;
+
+        const { images, problem } = getImageParts(attachment ? [attachment] : []);
+        if (problem) return interaction.reply({ content: problem, flags: EPHEMERAL });
+
+        const waitSecs = checkAskCooldown(interaction.user.id);
+        if (waitSecs) return interaction.reply({ content: `⏳ Slow down! Try again in ${waitSecs}s.`, flags: EPHEMERAL });
+
+        // Gemini can take longer than Discord's 3-second window, so defer first
+        await interaction.deferReply();
+        try {
+            const replyText = await askGemini({ prompt: question, images, useSearch });
+            if (!replyText) {
+                return interaction.editReply("🤔 I couldn't come up with a response to that one. Try rephrasing it!");
+            }
+            const chunks = splitMessage(replyText);
+            await interaction.editReply({ content: chunks[0], allowedMentions: AI_ALLOWED_MENTIONS });
+            for (const chunk of chunks.slice(1)) {
+                await interaction.followUp({ content: chunk, allowedMentions: AI_ALLOWED_MENTIONS });
+            }
+        } catch (error) {
+            console.error('Gemini API Error:', error);
+            return interaction.editReply('⚠️ Sorry, I ran into an issue connecting to my AI brain. Please try again later!');
+        }
+    },
+
+    // ----------------------------------------------------
+    // 🎵 LEVELING
+    // ----------------------------------------------------
+    async rank(interaction) {
+        const target = interaction.options.getUser('user') || interaction.user;
+        initUser(target.id);
+        const stats = userData[target.id];
+        return interaction.reply({
+            embeds: [{
+                color: 0x9b59b6,
+                title: `📊 Rank & Level Info for ${target.username}`,
+                fields: [
+                    { name: 'Level', value: `\`${stats.level}\``, inline: true },
+                    { name: 'XP Progression', value: `\`${stats.xp} / ${stats.level * 100} XP\``, inline: true },
+                    { name: 'Coin Balance', value: `\`${stats.balance} coins\``, inline: true }
+                ],
+                thumbnail: { url: target.displayAvatarURL({ size: 256 }) }
+            }]
+        });
+    },
+
+    async leaderboard(interaction) {
+        await interaction.deferReply();
+        const sortedUsers = Object.keys(userData)
+            .map(id => ({ id, ...userData[id] }))
+            .sort((a, b) => b.level - a.level || b.xp - a.xp)
+            .slice(0, 10);
+
+        if (sortedUsers.length === 0) return interaction.editReply('No user data available yet!');
+
+        let leaderboardText = '';
+        for (let i = 0; i < sortedUsers.length; i++) {
+            const u = sortedUsers[i];
+            const userObj = await client.users.fetch(u.id).catch(() => null);
+            const username = userObj ? userObj.username : `User (${u.id})`;
+            leaderboardText += `**#${i + 1}** ${username} — Level ${u.level} (${u.xp} XP)\n`;
+        }
+
+        return interaction.editReply({
+            embeds: [{
+                color: 0xf1c40f,
+                title: '🏆 Server Level Leaderboard',
+                description: leaderboardText,
+                footer: { text: 'Keep chatting to climb the ranks!' }
+            }]
+        });
+    },
+
+    // ----------------------------------------------------
+    // 💰 ECONOMY
+    // ----------------------------------------------------
+    async daily(interaction) {
+        const userId = interaction.user.id;
+        const now = Date.now();
+        const cooldown = 24 * 60 * 60 * 1000; // 24 hours
+        const lastDaily = userData[userId].lastDaily || 0;
+
+        if (now - lastDaily < cooldown) {
+            const remainingHours = Math.ceil((cooldown - (now - lastDaily)) / (1000 * 60 * 60));
+            return interaction.reply({ content: `⏰ You have already claimed your daily reward! Please wait **${remainingHours} hours**.`, flags: EPHEMERAL });
+        }
+
+        const dailyReward = 100;
+        userData[userId].balance += dailyReward;
+        userData[userId].lastDaily = now;
+        saveData();
+
+        return interaction.reply(`🪙 You claimed your daily reward of **${dailyReward} coins**! New balance: **${userData[userId].balance} coins**.`);
+    },
+
+    async balance(interaction) {
+        const target = interaction.options.getUser('user') || interaction.user;
+        initUser(target.id);
+        return interaction.reply(`💰 **${target.username}** currently has **${userData[target.id].balance} coins**.`);
+    },
+
+    async pay(interaction) {
+        const userId = interaction.user.id;
+        const recipient = interaction.options.getUser('user', true);
+        const amount = interaction.options.getInteger('amount', true);
+
+        if (recipient.bot || recipient.id === userId) {
+            return interaction.reply({ content: '❌ Please pick a valid server member to pay.', flags: EPHEMERAL });
+        }
+        if (userData[userId].balance < amount) {
+            return interaction.reply({ content: '❌ You do not have enough coins to complete this transfer.', flags: EPHEMERAL });
+        }
+
+        initUser(recipient.id);
+        userData[userId].balance -= amount;
+        userData[recipient.id].balance += amount;
+        saveData();
+
+        return interaction.reply(`💸 **${interaction.user.username}** transferred **${amount} coins** to **${recipient.username}**!`);
+    },
+
+    async shop(interaction) {
+        return interaction.reply({
+            embeds: [{
+                color: 0x9b59b6,
+                title: '🛍️ Server Item & Role Shop',
+                description: 'Earn coins by chatting and playing mini-games to spend here!',
+                fields: [
+                    { name: '⭐ VIP Role', value: '• `1,000 Coins` - Unlocks exclusive server perk channel access.' },
+                    { name: '🎨 Custom Color Role', value: '• `2,500 Coins` - Get a unique colored role of your choice.' },
+                    { name: '🚀 Server Booster Tag', value: '• `5,000 Coins` - Premium chat rank icon.' }
+                ],
+                footer: { text: 'To purchase an item, contact server staff or use saved balance.' }
+            }]
+        });
+    },
+
+    // ----------------------------------------------------
+    // 🎮 GAMES
+    // ----------------------------------------------------
+    async slots(interaction) {
+        const userId = interaction.user.id;
+        const bet = interaction.options.getInteger('amount', true);
+        if (userData[userId].balance < bet) {
+            return interaction.reply({ content: '🎰 You do not have enough coins to place that bet.', flags: EPHEMERAL });
+        }
+
+        const symbols = ['🍒', '🍋', '🍇', '💎', '7️⃣'];
+        const reel1 = symbols[Math.floor(Math.random() * symbols.length)];
+        const reel2 = symbols[Math.floor(Math.random() * symbols.length)];
+        const reel3 = symbols[Math.floor(Math.random() * symbols.length)];
+
+        let winnings = 0;
+        let resultMsg = '';
+
+        if (reel1 === reel2 && reel2 === reel3) {
+            winnings = bet * 5;
+            resultMsg = `🎉 **JACKPOT!** You matched 3 symbols and won **${winnings} coins**!`;
+        } else if (reel1 === reel2 || reel2 === reel3 || reel1 === reel3) {
+            winnings = bet * 2;
+            resultMsg = `✨ **WIN!** You matched 2 symbols and won **${winnings} coins**!`;
+        } else {
+            winnings = -bet;
+            resultMsg = `💔 You lost **${bet} coins**. Better luck next time!`;
+        }
+
+        userData[userId].balance += winnings;
+        saveData();
+
+        return interaction.reply({
+            embeds: [{
+                color: winnings > 0 ? 0x2ecc71 : 0xe74c3c,
+                title: '🎰 Slot Machine',
+                description: `[ ${reel1} | ${reel2} | ${reel3} ]\n\n${resultMsg}`,
+                footer: { text: `New Balance: ${userData[userId].balance} coins` }
+            }]
+        });
+    },
+
+    async blackjack(interaction) {
+        const userId = interaction.user.id;
+        const bet = interaction.options.getInteger('bet', true);
+        if (userData[userId].balance < bet) {
+            return interaction.reply({ content: '❌ You do not have enough coins to place that bet.', flags: EPHEMERAL });
+        }
+
+        const getCard = () => Math.floor(Math.random() * 10) + 1;
+        const playerCard1 = getCard();
+        const playerCard2 = getCard();
+        const playerTotal = playerCard1 + playerCard2;
+
+        const dealerCard1 = getCard();
+        const dealerCard2 = getCard();
+        const dealerTotal = dealerCard1 + dealerCard2;
+
+        let result = '';
+        let profit = 0;
+
+        if (playerTotal > 21) {
+            result = '💥 You Busted!';
+            profit = -bet;
+        } else if (dealerTotal > 21 || playerTotal > dealerTotal) {
+            result = '🎉 You Won!';
+            profit = bet;
+        } else if (playerTotal === dealerTotal) {
+            result = "👔 Push! It's a tie.";
+            profit = 0;
+        } else {
+            result = '💔 Dealer Wins!';
+            profit = -bet;
+        }
+
+        userData[userId].balance += profit;
+        saveData();
+
+        return interaction.reply({
+            embeds: [{
+                color: profit > 0 ? 0x2ecc71 : (profit < 0 ? 0xe74c3c : 0xf1c40f),
+                title: '🃏 Blackjack Hand Results',
+                fields: [
+                    { name: 'Your Cards', value: `\`${playerCard1} + ${playerCard2}\` (Total: **${playerTotal}**)`, inline: true },
+                    { name: 'Dealer Cards', value: `\`${dealerCard1} + ${dealerCard2}\` (Total: **${dealerTotal}**)`, inline: true },
+                    { name: 'Outcome', value: `${result}\n${profit >= 0 ? `+${profit}` : profit} coins` }
+                ],
+                footer: { text: `Updated Balance: ${userData[userId].balance} coins` }
+            }]
+        });
+    },
+
+    async trivia(interaction) {
+        const randomQ = TRIVIA_QUESTIONS[Math.floor(Math.random() * TRIVIA_QUESTIONS.length)];
+        await interaction.reply(`🧠 **Trivia Time!** You have 15 seconds to answer in chat:\n> **${randomQ.q}**`);
+
+        const channel = interaction.channel;
+        if (!channel) return;
+        const collector = channel.createMessageCollector({ filter: m => !m.author.bot, time: 15000 });
+
+        let answered = false;
+        collector.on('collect', m => {
+            if (m.content.trim().toLowerCase() === randomQ.a) {
+                answered = true;
+                collector.stop();
+                initUser(m.author.id);
+                userData[m.author.id].balance += 40;
+                saveData();
+                m.reply('🎉 **Correct answer!** You won **40 coins**! 🪙');
+            }
+        });
+
+        collector.on('end', () => {
+            if (!answered) {
+                channel.send(`⏰ Time's up! The correct answer was **${randomQ.a.toUpperCase()}**.`);
+            }
+        });
+    },
+
+    async guess(interaction) {
+        const userId = interaction.user.id;
+        if (activeGuessGames.has(userId)) {
+            return interaction.reply({ content: '⚠️ You already have an active guessing game! Type a number between 1 and 100 in chat.', flags: EPHEMERAL });
+        }
+
+        activeGuessGames.set(userId, { target: Math.floor(Math.random() * 100) + 1, attempts: 0 });
+        return interaction.reply('🎯 **Guess the number!** I picked a number between **1 and 100**. Type your guesses as plain numbers in chat. You get 6 attempts, and winning pays coins!');
+    },
+
+    async coinflip(interaction) {
+        const userId = interaction.user.id;
+        const bet = interaction.options.getInteger('amount');
+        const choice = interaction.options.getString('choice');
+
+        // Free coin flip
+        if (bet === null) {
+            const outcome = Math.random() < 0.5 ? 'Heads 🪙' : 'Tails 🪙';
+            return interaction.reply(`🪙 You flipped: **${outcome}**!`);
+        }
+
+        // Bet coin flip
+        if (!choice) {
+            return interaction.reply({ content: '🪙 To bet, pick a side too: `/coinflip amount:50 choice:Heads`', flags: EPHEMERAL });
+        }
+        if (userData[userId].balance < bet) {
+            return interaction.reply({ content: '❌ You do not have enough coins for that bet.', flags: EPHEMERAL });
+        }
+
+        const result = Math.random() < 0.5 ? 'heads' : 'tails';
+        if (choice === result) {
+            userData[userId].balance += bet;
+            saveData();
+            return interaction.reply(`🪙 It landed on **${result.toUpperCase()}**! You won **${bet} coins**! 🎉`);
+        }
+        userData[userId].balance -= bet;
+        saveData();
+        return interaction.reply(`🪙 It landed on **${result.toUpperCase()}**! You lost **${bet} coins**. 💔`);
+    },
+
+    async rps(interaction) {
+        const choices = ['rock', 'paper', 'scissors'];
+        const userChoice = interaction.options.getString('choice', true);
+        const botChoice = choices[Math.floor(Math.random() * choices.length)];
+
+        let result = '';
+        if (userChoice === botChoice) result = "It's a tie!";
+        else if (
+            (userChoice === 'rock' && botChoice === 'scissors') ||
+            (userChoice === 'paper' && botChoice === 'rock') ||
+            (userChoice === 'scissors' && botChoice === 'paper')
+        ) {
+            result = 'You win! 🎉';
+        } else {
+            result = 'Kaleia wins! 🤖';
+        }
+
+        return interaction.reply(`🎮 You chose **${userChoice}**, Kaleia chose **${botChoice}**. **${result}**`);
+    },
+
+    // ----------------------------------------------------
+    // 🎭 FUN & UTILITIES
+    // ----------------------------------------------------
+    async '8ball'(interaction) {
+        const question = interaction.options.getString('question', true);
+        const responses = [
+            'It is certain.', 'Without a doubt.', 'Most likely.', 'Outlook good.',
+            'Reply hazy, try again.', 'Ask again later.', 'Better not tell you now.',
+            "Don't count on it.", 'My reply is no.', 'Very doubtful.'
+        ];
+        const answer = responses[Math.floor(Math.random() * responses.length)];
+        return interaction.reply(`🎱 **Question:** ${question}\n**Answer:** ${answer}`);
+    },
+
+    async roll(interaction) {
+        const sides = interaction.options.getInteger('sides') ?? 6;
+        const roll = Math.floor(Math.random() * sides) + 1;
+        return interaction.reply(`🎲 You rolled a **${roll}** (d${sides})!`);
+    },
+
+    async avatar(interaction) {
+        const target = interaction.options.getUser('user') || interaction.user;
+        return interaction.reply({
+            embeds: [{
+                color: 0x3498db,
+                title: `🖼️ ${target.username}'s Avatar`,
+                image: { url: target.displayAvatarURL({ size: 1024 }) }
+            }]
+        });
+    },
+
+    async poll(interaction) {
+        const question = interaction.options.getString('question', true);
+        await interaction.reply({
+            embeds: [{
+                color: 0x3498db,
+                title: '📊 Server Poll',
+                description: question,
+                footer: { text: `Poll started by ${interaction.user.username}` }
+            }]
+        });
+        const pollMsg = await interaction.fetchReply();
+        await pollMsg.react('👍');
+        await pollMsg.react('👎');
+    },
+
+    async serverinfo(interaction) {
+        const guild = interaction.guild;
+        const iconURL = guild.iconURL();
+        return interaction.reply({
+            embeds: [{
+                color: 0x3498db,
+                title: `📊 ${guild.name} Server Stats`,
+                ...(iconURL ? { thumbnail: { url: iconURL } } : {}),
+                fields: [
+                    { name: '👑 Owner', value: `<@${guild.ownerId}>`, inline: true },
+                    { name: '👥 Total Members', value: `\`${guild.memberCount}\``, inline: true },
+                    { name: '💬 Channels', value: `\`${guild.channels.cache.size}\``, inline: true },
+                    { name: '📅 Created On', value: `\`${guild.createdAt.toDateString()}\``, inline: true }
+                ]
+            }]
+        });
+    },
+
+    async userinfo(interaction) {
+        const member = interaction.options.getMember('user') || interaction.member;
+        if (!member) {
+            return interaction.reply({ content: '⚠️ I could not find that member in this server.', flags: EPHEMERAL });
+        }
+        return interaction.reply({
+            embeds: [{
+                color: 0x3498db,
+                title: `👤 ${member.user.username}'s User Info`,
+                thumbnail: { url: member.user.displayAvatarURL({ size: 256 }) },
+                fields: [
+                    { name: 'ID', value: `\`${member.id}\``, inline: true },
+                    { name: 'Joined Server', value: `\`${member.joinedAt ? member.joinedAt.toDateString() : 'Unknown'}\``, inline: true },
+                    { name: 'Account Created', value: `\`${member.user.createdAt.toDateString()}\``, inline: true }
+                ]
+            }]
+        });
+    },
+
+    async weather(interaction) {
+        await interaction.deferReply();
+        const location = interaction.options.getString('location');
+        if (!location) {
+            const reports = await Promise.all(DEFAULT_WEATHER_LOCATIONS.map(loc => getWeather(loc)));
+            return interaction.editReply(`🌤️ **Current weather for the server's default locations. Not listed? Use \`/weather location:<zip or city, ST>\` or DM @TriLiCiT to have yours added:**\n${reports.join('\n')}`);
+        }
+        const report = await getWeather(location);
+        return interaction.editReply(`🌤️ **Current Weather:**\n${report}`);
+    },
+
+    async help(interaction) {
+        return interaction.reply({ embeds: [buildAboutEmbed(interaction.user)] });
+    },
+
+    // ----------------------------------------------------
+    // 🛡️ STAFF
+    // ----------------------------------------------------
+    async kick(interaction) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.KickMembers)) {
+            return interaction.reply({ content: '❌ You do not have permission to kick members.', flags: EPHEMERAL });
+        }
+        const targetMember = interaction.options.getMember('user');
+        if (!targetMember) {
+            return interaction.reply({ content: '⚠️ I could not find that member in this server.', flags: EPHEMERAL });
+        }
+        if (!targetMember.kickable) {
+            return interaction.reply({ content: '❌ Cannot kick this user due to role hierarchy.', flags: EPHEMERAL });
+        }
+
+        const reason = interaction.options.getString('reason') || 'No reason provided';
+        await targetMember.kick(reason);
+        return interaction.reply(`👢 Successfully kicked **${targetMember.user.username}** | Reason: ${reason}`);
+    },
+
+    async clear(interaction) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+            return interaction.reply({ content: '❌ You do not have permission to delete messages.', flags: EPHEMERAL });
+        }
+        const amount = interaction.options.getInteger('amount', true);
+        const deleted = await interaction.channel.bulkDelete(amount, true);
+        return interaction.reply({ content: `🧹 Deleted **${deleted.size}** messages.`, flags: EPHEMERAL });
+    },
+
+    async reply(interaction) {
+        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+            return interaction.reply({ content: '❌ You do not have permission to reply to support tickets.', flags: EPHEMERAL });
+        }
+        const targetUserId = interaction.options.getString('user_id', true).trim();
+        const replyText = interaction.options.getString('message', true);
+
+        try {
+            const targetUser = await client.users.fetch(targetUserId);
+            await targetUser.send({
+                embeds: [{
+                    color: 0x2ecc71,
+                    title: '💬 Response from Server Staff',
+                    description: replyText,
+                    footer: { text: `Replied by ${interaction.user.tag} from ${interaction.guild.name}` },
+                    timestamp: new Date().toISOString()
+                }]
+            });
+            return interaction.reply({ content: `✅ Response successfully sent to **${targetUser.tag}**.`, flags: EPHEMERAL });
+        } catch (err) {
+            return interaction.reply({ content: '❌ Could not send DM to user. They may have closed their DMs.', flags: EPHEMERAL });
+        }
+    }
+};
+
+// Registers (or updates) the slash commands with Discord every time the bot starts
+async function registerSlashCommands() {
+    try {
+        await client.application.commands.set(slashCommands);
+        console.log(`✅ Registered ${slashCommands.length} slash commands.`);
+    } catch (err) {
+        console.error('Failed to register slash commands:', err);
+    }
+}
+
+// Runs whichever slash command someone used
+client.on('interactionCreate', async (interaction) => {
+    if (!interaction.isChatInputCommand()) return;
+
+    const handler = slashHandlers[interaction.commandName];
+    if (!handler) return;
+
+    if (!interaction.guild && !DM_OK_COMMANDS.has(interaction.commandName)) {
+        return interaction.reply({ content: '❌ That command only works inside a server.', flags: EPHEMERAL });
+    }
+
+    try {
+        initUser(interaction.user.id);
+        await handler(interaction);
+    } catch (err) {
+        console.error(`Slash command error (/${interaction.commandName}):`, err);
+        const errorReply = { content: '⚠️ Something went wrong running that command.', flags: EPHEMERAL };
+        if (interaction.deferred || interaction.replied) {
+            await interaction.followUp(errorReply).catch(() => {});
+        } else {
+            await interaction.reply(errorReply).catch(() => {});
+        }
     }
 });
 
