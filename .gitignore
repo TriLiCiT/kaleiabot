@@ -1,7 +1,14 @@
 node_modules/
 .env
 *.log
+*.tmp
 dist/
 build/
-userData.json
 github_kaleiabot_token.txt
+
+# Live bot data (Railway volume). Never commit these, or a push could overwrite live data.
+userData.json
+reminders.json
+threads.json
+warnings.json
+birthdays.json
