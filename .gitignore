@@ -4,7 +4,4 @@ node_modules/
 dist/
 build/
 userData.json
-token.txt
-kaleiabot.txt
-index2.js
-git_hub_token
+github_kaleiabot_token.txt
