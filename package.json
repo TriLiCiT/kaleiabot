@@ -1,10 +1,13 @@
 {
   "name": "kaleiabot",
   "version": "1.0.0",
-  "description": "",
+  "description": "Kaleia, a multi-purpose Discord bot with Gemini AI, economy, games, reminders, birthdays, and moderation",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "keywords": [],
   "type": "commonjs",

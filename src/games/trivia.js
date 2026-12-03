@@ -1,0 +1,176 @@
+// AI-written trivia
+const { GEMINI_MODEL, ai } = require('../ai');
+const { initUser, saveData, userData } = require('../storage');
+const { checkCooldown } = require('../utils');
+
+// ====================================================
+// 🧠 TRIVIA (fresh questions written by Gemini)
+// ====================================================
+// Kaleia writes a new question every round. If Gemini is down, she falls back to the classic pool below.
+const TRIVIA_DIFFICULTIES = {
+    easy: { reward: 25, seconds: 20 },
+    medium: { reward: 40, seconds: 20 },
+    hard: { reward: 75, seconds: 25 }
+};
+// Picked at random when nobody names a topic
+const TRIVIA_RANDOM_TOPICS = [
+    'general knowledge', 'science', 'world history', 'geography', 'video games', 'movies and TV',
+    'music', 'sports', 'technology', 'food and drink', 'animals', 'space', 'mythology', 'famous inventions'
+];
+const TRIVIA_COOLDOWN_MS = 15 * 1000;   // per person, since every round is a Gemini call
+const TRIVIA_RECENT_MEMORY = 15;        // remembers this many recent questions per channel to avoid repeats
+
+// Backup questions, used only if Gemini can't write one
+const TRIVIA_QUESTIONS = [
+    { question: 'Which planet in our solar system is known as the Red Planet?', answers: ['mars'] },
+    { question: 'What is the chemical symbol for gold?', answers: ['au'] },
+    { question: 'Which programming language shares its name with an island in Indonesia?', answers: ['java'] },
+    { question: 'How many sides does an octagon have?', answers: ['8', 'eight'] },
+    { question: 'What is the capital city of Japan?', answers: ['tokyo'] },
+    { question: 'What is the largest ocean on Earth?', answers: ['pacific', 'pacific ocean'] },
+    { question: 'How many legs does a spider have?', answers: ['8', 'eight'] },
+    { question: 'What gas do plants absorb from the air for photosynthesis?', answers: ['carbon dioxide', 'co2'] },
+    { question: 'In what year did the Titanic sink?', answers: ['1912'] },
+    { question: 'What is the hardest natural substance on Earth?', answers: ['diamond', 'diamonds'] },
+    { question: 'Which video game plumber wears a red cap with an M on it?', answers: ['mario', 'super mario'] },
+    { question: 'What is the smallest prime number?', answers: ['2', 'two'] }
+];
+
+const triviaCooldowns = new Map();          // userId -> timestamp
+const activeTriviaChannels = new Set();     // one question at a time per channel
+const recentTriviaQuestions = new Map();    // channelId -> [recent question text]
+
+// `!trivia star wars hard` -> { topic: 'star wars', difficulty: 'hard' }
+function parseTriviaArgs(args) {
+    const words = [...args];
+    let difficulty = 'medium';
+    const last = words[words.length - 1]?.toLowerCase();
+    if (last && TRIVIA_DIFFICULTIES[last]) {
+        difficulty = last;
+        words.pop();
+    }
+    const topic = words.join(' ').trim().slice(0, 60) || null;
+    return { topic, difficulty };
+}
+
+// Returns a message explaining why trivia can't start, or null if it's fine
+function triviaStartProblem(channelId, userId) {
+    if (activeTriviaChannels.has(channelId)) {
+        return '🧠 There\'s already a trivia question running here. Answer that one first!';
+    }
+    const waitSecs = checkCooldown(triviaCooldowns, userId, TRIVIA_COOLDOWN_MS);
+    if (waitSecs) return `⏳ Trivia is on cooldown for you. Try again in ${waitSecs}s.`;
+    return null;
+}
+
+// Lowercase, no accents/punctuation, no leading "the/a/an", so "The Pacific Ocean!" matches "pacific ocean"
+function normalizeAnswer(text) {
+    return String(text)
+        .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^(the|a|an) /, '');
+}
+
+function isCorrectTriviaAnswer(guess, answers) {
+    const g = normalizeAnswer(guess);
+    return g.length > 0 && answers.some(a => normalizeAnswer(a) === g);
+}
+
+// Gemini sometimes wraps JSON in ```json fences even when asked not to
+function parseJsonLoose(text) {
+    const cleaned = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    return JSON.parse(cleaned);
+}
+
+// Asks Gemini for one question. Returns { question, answers, display, fact } or null if the reply was unusable.
+async function generateTriviaQuestion({ topic, difficulty, avoid = [] }) {
+    const prompt =
+        `Write one ${difficulty} trivia question for a Discord trivia game. Topic: "${topic}".\n` +
+        'Rules:\n' +
+        '- The answer must be short (1 to 3 words, or a number) so people can type it quickly.\n' +
+        '- There must be exactly one correct answer. No trick questions, opinions, or facts that change over time.\n' +
+        '- Do not include the answer in the question.\n' +
+        (avoid.length ? `- Do not reuse any of these recent questions:\n${avoid.map(q => `  * ${q}`).join('\n')}\n` : '') +
+        'Reply with only JSON in this exact shape:\n' +
+        '{"question": "...", "answer": "...", "alternatives": ["other accepted answers, like a short form, a spelled-out number, or another name"], "fact": "one short fun fact about the answer"}';
+
+    const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: { responseMimeType: 'application/json' }
+    });
+
+    const data = parseJsonLoose(response.text);
+    const question = typeof data.question === 'string' ? data.question.trim() : '';
+    const answer = typeof data.answer === 'string' ? data.answer.trim() : String(data.answer ?? '').trim();
+    if (!question || !answer || question.length > 300 || answer.length > 60) return null;
+
+    const alternatives = Array.isArray(data.alternatives)
+        ? data.alternatives.map(a => String(a).trim()).filter(a => a && a.length <= 60)
+        : [];
+    const fact = typeof data.fact === 'string' ? data.fact.trim().slice(0, 300) : '';
+    return { question, answers: [answer, ...alternatives].slice(0, 8), display: answer, fact };
+}
+
+// Runs one round of trivia in `channel`. `send(payload)` posts the question (used by both the ! and / versions).
+async function runTrivia(channel, { topic = null, difficulty = 'medium' }, send) {
+    if (!TRIVIA_DIFFICULTIES[difficulty]) difficulty = 'medium';
+    const chosenTopic = topic || TRIVIA_RANDOM_TOPICS[Math.floor(Math.random() * TRIVIA_RANDOM_TOPICS.length)];
+    activeTriviaChannels.add(channel.id);
+
+    try {
+        const recent = recentTriviaQuestions.get(channel.id) || [];
+        let q = null;
+        try {
+            q = await generateTriviaQuestion({ topic: chosenTopic, difficulty, avoid: recent });
+        } catch (err) {
+            console.error('Trivia generation error:', err.message);
+        }
+
+        let topicLabel = chosenTopic;
+        if (!q) {
+            // Gemini couldn't help, so use a classic question at medium difficulty
+            const backup = TRIVIA_QUESTIONS[Math.floor(Math.random() * TRIVIA_QUESTIONS.length)];
+            q = { question: backup.question, answers: backup.answers, display: backup.answers[0], fact: '' };
+            topicLabel = 'classic';
+            difficulty = 'medium';
+        }
+        recentTriviaQuestions.set(channel.id, [...recent, q.question].slice(-TRIVIA_RECENT_MEMORY));
+
+        const { reward, seconds } = TRIVIA_DIFFICULTIES[difficulty];
+        await send({
+            content: `🧠 **Trivia Time!** *(${topicLabel} · ${difficulty} · ${reward} coins)*\nYou have **${seconds} seconds** to answer in chat:\n> **${q.question}**`,
+            allowedMentions: { parse: [] }
+        });
+
+        const factLine = q.fact ? `\n💡 ${q.fact}` : '';
+        const collector = channel.createMessageCollector({ filter: m => !m.author.bot, time: seconds * 1000 });
+        let winner = null;
+
+        collector.on('collect', (m) => {
+            if (winner || !isCorrectTriviaAnswer(m.content, q.answers)) return;
+            winner = m.author;
+            collector.stop('answered');
+            initUser(m.author.id);
+            userData[m.author.id].balance += reward;
+            saveData();
+            m.reply({ content: `🎉 **Correct!** The answer was **${q.display}**. You won **${reward} coins**! 🪙${factLine}`, allowedMentions: { parse: [], repliedUser: true } }).catch(() => {});
+        });
+
+        collector.on('end', () => {
+            activeTriviaChannels.delete(channel.id);
+            if (!winner) {
+                channel.send({ content: `⏰ Time's up! The answer was **${q.display}**.${factLine}`, allowedMentions: { parse: [] } }).catch(() => {});
+            }
+        });
+    } catch (err) {
+        // Something broke before the collector started, so free the channel for the next round
+        activeTriviaChannels.delete(channel.id);
+        console.error('Trivia error:', err);
+    }
+}
+
+module.exports = { TRIVIA_DIFFICULTIES, parseTriviaArgs, runTrivia, triviaStartProblem };
