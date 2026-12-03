@@ -1,6 +1,6 @@
 # 🤖 Kaleiabot
 
-**Kaleia** is a multi-purpose Discord bot built with [discord.js](https://discord.js.org) and the [Google Gemini API](https://ai.google.dev/gemini-api/docs). She chats with Gemini (with image input, live Google Search, and short-term memory), explains or fact-checks any message from the right-click menu, runs a levels-and-coins economy with AI-written trivia and other mini-games, celebrates birthdays, sets reminders, summarizes channels, manages threads, handles private support tickets over DM, and has a full moderation toolkit with warnings and a mod log.
+**Kaleia** is a multi-purpose Discord bot built with [discord.js](https://discord.js.org) and the [Google Gemini API](https://ai.google.dev/gemini-api/docs). She chats with Gemini (with image input, live Google Search, and short-term memory), explains or fact-checks any message from the right-click menu, runs a levels-and-coins economy with AI-written trivia and other mini-games, celebrates birthdays, sets reminders, summarizes channels, manages threads, handles private support tickets over DM (one thread per ticket), hands out roles from button pickers, and has a full moderation toolkit with warnings and a mod log.
 
 Almost every feature works two ways: as a **slash command** (`/ask`) and as a classic **`!` command** (`!ask`).
 
@@ -20,12 +20,14 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
   - [Fun & utilities](#-fun--utilities)
   - [Info & weather](#-info--weather)
   - [Threads](#-threads)
+  - [Role pickers](#-role-pickers)
   - [Staff & moderation](#-staff--moderation)
   - [DMs & support tickets](#-dms--support-tickets)
 - [How the features work](#how-the-features-work)
 - [Setup](#setup)
 - [Deploying to Railway](#deploying-to-railway)
 - [Configuration](#configuration)
+- [Project layout](#project-layout)
 - [Data storage](#data-storage)
 - [Known limitations](#known-limitations)
 - [License](#license)
@@ -41,12 +43,13 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | ⏰ **Reminders** | Set reminders from 30 seconds to 90 days out, in the channel or by DM. Saved to disk, so they survive restarts. |
 | 📝 **Summaries** | `/summarize` recaps the recent conversation in a channel. |
 | 🎵 **Leveling** | Earn XP by chatting, level up, and get bonus coins. Leaderboard included. |
-| 💰 **Economy** | Daily coins with streak bonuses, balances, payments between members, and a display shop. |
+| 💰 **Economy** | Daily coins with streak bonuses, hourly `/work`, a `/weekly` bonus, payments and gifts between members, and a display shop. |
 | 🎮 **Mini-games** | Button-based blackjack, AI-written trivia on any topic, slots, coin flip, number guessing, and rock-paper-scissors. |
 | 🎂 **Birthdays** | Members save their birthday and get a shout-out plus bonus coins on the day. |
 | 🧵 **Threads** | Create, edit, archive, lock, and manage threads, including private ones. |
-| 🎫 **Support tickets** | Members DM the bot and staff get a ticket they can reply to. |
-| 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action. |
+| 🎫 **Support tickets** | Members DM the bot (text and attachments) and each person gets their own ticket thread in the mod log, where staff reply and close it. |
+| 🎭 **Role pickers** | Staff post a message with role buttons, and members click to give themselves roles. Supports "pick one" panels. |
+| 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
 | 📣 **Staff tools** | Reply to support tickets and post messages as the bot. |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
 | 👋 **Welcome DM** | New members get a private welcome message with a quick guide. |
@@ -136,7 +139,10 @@ Right-click a message (long-press on mobile) → **Apps**, then pick one:
 | --- | --- | --- |
 | `/daily` | `!daily` | Claim daily coins every 24 hours. Claim again within 48 hours to build a streak for bigger rewards. |
 | `/balance [user]` | `!balance [@user]` or `!bal` | Check a coin balance. |
+| `/work` | `!work` | Work a quick shift once an hour for **50-150 coins**. |
+| `/weekly` | `!weekly` | Claim **750 coins** once every 7 days. |
 | `/pay user amount` | `!pay @user <amount>` | Send coins to another member. |
+| `/gift user amount [message]` | `!gift @user <amount> [message]` | Like `/pay`, but with an optional note, and the recipient gets a DM about it. |
 | `/shop` | `!shop` | View the server's shop items (display only, see [limitations](#known-limitations)). |
 
 New members start with **100 coins**.
@@ -145,7 +151,12 @@ New members start with **100 coins**.
 - Claim every 24 hours. If you claim within **48 hours** of your last claim, your streak grows by a day. Miss that window and it resets to day 1 (your best streak is kept).
 - Reward = **100 base coins + 10 per streak day** after the first (the bonus tops out at +100), plus a **+250 bonus on every 7th day**. Day 1 pays 100, day 7 pays 410, and day 11 and beyond pay 200 (450 on day 14).
 - `/rank` shows your current and best streak, and the cooldown message tells you when your streak runs out.
-- Tune the numbers with the `DAILY_BASE_REWARD`, `STREAK_BONUS_PER_DAY`, `STREAK_BONUS_MAX_DAYS`, `STREAK_MILESTONE_EVERY`, and `STREAK_MILESTONE_BONUS` constants.
+- Tune the numbers with the `DAILY_BASE_REWARD`, `STREAK_BONUS_PER_DAY`, `STREAK_BONUS_MAX_DAYS`, `STREAK_MILESTONE_EVERY`, and `STREAK_MILESTONE_BONUS` constants in `src/economy.js`.
+
+**Work, weekly & gifts**
+- `/work` picks a random job from `WORK_JOBS` (add your own in `src/economy.js`). The cooldown message tells you when you can work again.
+- `/weekly` is a flat bonus, separate from the daily streak.
+- Gift notes are up to 200 characters. The recipient gets the DM only if their DMs are open, but the coins arrive either way.
 
 ### 🎮 Mini-games
 
@@ -190,7 +201,7 @@ New members start with **100 coins**.
 | `/weather [location]` | `!weather [city]` | Current weather and local time. Leave it empty to see the default cities. |
 | `/help` | `!help` or `!about` | Shows what Kaleia can do. |
 
-`/weather` accepts a city (`Omaha, NE`) or a zip code. `/weather` and `/help` also work in DMs.
+`/weather` accepts a city (`Omaha, NE`) or a zip code. `/weather` and `/help` also work in DMs. If the weather service doesn't answer within 10 seconds, that city shows a "could not retrieve" message instead of hanging.
 
 ### 🧵 Threads
 
@@ -208,6 +219,21 @@ New members start with **100 coins**.
 - Kaleia joins new threads automatically so commands and @mentions work inside them (`AUTO_JOIN_NEW_THREADS`).
 - Discord only allows 2 thread renames every 10 minutes. Extra renames are queued and apply a few minutes later.
 
+### 🎭 Role pickers
+
+Staff with **Manage Roles** post a message with buttons. Members click a button to get that role, and click it again to remove it.
+
+| Slash command | What it does |
+| --- | --- |
+| `/roles create title role [role2-role5] [description] [channel] [single_choice]` | Post a new role picker with up to 5 roles. `single_choice:True` means members can hold only one role from the panel (good for colors or pronouns). Clicking another one swaps it. |
+| `/roles add message role [emoji] [label]` | Add a button to a picker, with an optional emoji and custom text. Up to 25 roles per picker. |
+| `/roles remove message role` | Remove a button. Members who already have the role keep it. |
+
+- For `message`, right-click the picker → **Copy Message Link**. If you run the command in the same channel, the message ID works too.
+- **Safety checks:** Kaleia refuses roles with staff-level permissions (Administrator, Manage Server/Roles/Channels/Messages, Kick, Ban, Timeout, Mention Everyone, and similar), roles managed by bots or Server Boosts, and roles at or above your own highest role. The permission check runs again on every click, so if someone later gives a picker role admin powers, the button stops handing it out.
+- Kaleia needs **Manage Roles**, and her role must be **above** every role on the picker.
+- Answers to clicks are private, so the channel stays clean. Pickers keep working after restarts because each button stores its role, so there's no data file.
+
 ### 🛡️ Staff & moderation
 
 | Slash command | `!` command | Permission needed | What it does |
@@ -220,12 +246,14 @@ New members start with **100 coins**.
 | `/kick user [reason]` | `!kick @user [reason]` | Kick Members | Kick a member. |
 | `/ban user [reason] [delete_messages]` | `!ban @user [reason]` | Ban Members | Ban a member, even one who already left. Can also delete their last 24 hours or 7 days of messages. |
 | `/unban user_id [reason]` | *(slash only)* | Ban Members | Unban someone by their user ID. |
-| `/clear amount` | `!clear <1-99>` | Manage Messages | Bulk delete recent messages. Discord can't bulk-delete messages older than 14 days. |
-| `/reply user_id message` | `!reply <userId> <message>` | Manage Messages | Answer a support ticket (DMs the member). |
+| `/clear amount` | `!clear <1-99>` | Manage Messages | Bulk delete recent messages. Discord can't bulk-delete messages older than 14 days. If Kaleia is missing permissions, the mod is told instead of nothing happening. |
+| `/reply message [user_id]` | `!reply <message>` or `!reply <userId> <message>` | Manage Messages | Answer a support ticket. Inside a ticket thread you don't need the user ID. DMs the member and logs the reply in the thread. Type `\n` for a new line in `/reply`. |
+| `/ticket close [reason] [user]` | *(slash only)* | Manage Messages | Close a support ticket: DMs the member (with the reason), then locks and archives the thread. |
+| `/ticket list` | *(slash only)* | Manage Messages | See every open ticket with a link to its thread. |
 | `/say message [channel]` | `!say [#channel] <message>` | Manage Messages | Post a message as the bot. Type `\n` for a new line in `/say`. |
 
 **Moderation details**
-- **Mod log:** every warn, timeout, kick, ban, unban, and clear is posted to **#kaleia-modlog**, along with DM support tickets. Kaleia creates it the first time it's needed, hidden from everyone. **Add your mod role to that channel** so staff can see it.
+- **Mod log:** every warn, timeout, kick, ban, unban, and clear is posted to **#kaleia-modlog**. Support tickets live there too, each in its own thread. Kaleia creates it the first time it's needed, hidden from everyone. **Add your mod role to that channel** so staff can see it.
 - **Automatic timeouts:** every 3rd warning times the member out for 1 hour (`WARN_AUTO_TIMEOUT_EVERY`, `WARN_AUTO_TIMEOUT_MS`; set the first to `0` to turn it off).
 - **Role checks:** mods can't act on themselves, the server owner, Kaleia, or anyone whose highest role is the same as or above their own. Kaleia's role also has to be above the target's.
 - **DM notices:** warned, timed-out, kicked, and banned members get a DM with the reason. The mod is told if their DMs are closed.
@@ -235,8 +263,21 @@ New members start with **100 coins**.
 
 ### 🎫 DMs & support tickets
 
-- **DM the bot a plain message** (no `!`) and it's forwarded as a ticket to the private **#kaleia-modlog** channel (created automatically if missing). Staff reply with `/reply` or `!reply <userId> <message>`.
-- In DMs, `!rank` and `!balance` show your stats privately. Any other `!` command gets a short help message instead of becoming a ticket.
+**How a ticket works**
+1. A member **DMs the bot a plain message** (no `!`). Kaleia posts a ticket card in the private **#kaleia-modlog** channel (created automatically if missing) and opens a **thread** on it just for that person.
+2. Everything else they DM goes into **the same thread** (Kaleia reacts ✅ so they know it arrived), until the ticket is closed.
+3. Staff answer **inside the thread** with `/reply message:<text>` or `!reply <text>`. The member gets it as a DM and the reply is logged in the thread. **Plain messages in the thread are never sent to the member**, so staff can discuss the ticket there.
+4. Staff close it with `/ticket close [reason]` (the member gets a DM), or the member sends `!close` in DMs. The thread is locked and archived, and their next DM opens a fresh ticket.
+
+**Ticket details**
+- **Attachments** (screenshots, files) come through too. Files up to 8 MB (up to 5 per message) are copied into the thread, since Discord's DM attachment links expire. Every attachment is also listed as a link. A DM with only an attachment and no text still counts.
+- **Spam limits:** a new ticket can be opened once a minute per person, and messages into an open ticket are limited to one every 3 seconds.
+- Open tickets are saved in `tickets.json`, so they survive restarts. A quiet thread hides itself after a week but reopens on the next message. If staff delete a ticket thread, the ticket is forgotten.
+- `/ticket list` shows every open ticket. `/reply user_id:<id>` still works from anywhere if you need it.
+- If Kaleia can't create threads in the mod log, she still posts the ticket card there (like before) so nothing is lost.
+
+**Other DM features**
+- In DMs, `!rank` shows your full rank card privately (level, XP, coins, and daily streak), `!balance` shows your coins, and `!close` closes your ticket. Any other `!` command gets a short help message instead of becoming a ticket.
 - Slash commands that work in DMs: `/ask`, `/forget`, `/rank`, `/balance`, `/weather`, `/help`, `/remind`, `/reminders`, `/cancelreminder`.
 - New members receive a **welcome DM** explaining how to use the bot (skipped quietly if their DMs are closed).
 
@@ -248,9 +289,13 @@ New members start with **100 coins**.
 
 **Gemini requests.** All AI features go through one helper that builds the request (images first, then text), applies Kaleia's system prompt, optionally enables Google Search grounding, and attaches the remembered conversation. AI replies are never allowed to ping `@everyone`, `@here`, or roles.
 
+**Ping protection.** The bot's default for every message is "user pings only", so text people type (an `!8ball` question, a `!weather` location, a trivia topic) can never make Kaleia ping `@everyone`, `@here`, or a role, even if she has Administrator. Only `/say`/`!say` can, and only for staff who have the **Mention Everyone** permission themselves.
+
+**Buttons.** Blackjack buttons are handled by the message that started the hand. Role-picker buttons are handled globally by their ID, so they work on old messages and after restarts.
+
 **Slash commands and right-click actions** are registered globally every time the bot starts. The first time, they can take a little while to appear in Discord. `!` commands keep working alongside them.
 
-**Persistence.** Economy data and reminders are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
+**Persistence.** Economy data, reminders, threads, warnings, birthdays, and open tickets are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
 
 ---
 
@@ -292,9 +337,11 @@ Never commit this file. It belongs in `.gitignore`.
 - View Channels, Send Messages, Read Message History
 - Embed Links, Add Reactions (polls)
 - Manage Messages (`/clear`)
+- Attach Files (copies ticket attachments)
 - Kick Members, Ban Members, Moderate Members (moderation commands)
-- Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads)
-- Manage Channels (only needed so the bot can create `#kaleia-modlog`; skip it by creating that channel yourself)
+- Manage Roles (role pickers; Kaleia's role must be above the roles she hands out)
+- Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads and ticket threads)
+- Manage Channels (only needed so the bot can create `#kaleia-modlog`; skip it by creating that channel yourself. If you do, give Kaleia **View Channel, Send Messages, Embed Links, Attach Files, Create Public Threads, Send Messages in Threads,** and **Manage Threads** there)
 
 Giving the bot **Administrator** covers all of these.
 
@@ -304,7 +351,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 43 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 48 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -318,35 +365,77 @@ Kaleia is a long-running process holding a WebSocket connection to Discord, so s
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 43 slash commands`.
+Check the deploy logs for the login message and `Registered 48 slash commands`.
 
 ---
 
 ## Configuration
 
-Most settings are constants near the top of `index.js`:
+Settings are constants at the top of each feature's file in `src/`:
 
-| Setting | Default | What it controls |
-| --- | --- | --- |
-| `GEMINI_MODEL` | `gemini-3.8-flash` | Which Gemini model answers questions and writes summaries. |
-| `KALEIA_SYSTEM_PROMPT` | friendly, concise | Kaleia's personality and length limit. |
-| `SEARCH_BY_DEFAULT` | `false` | `true` runs Google Search on every question. Search is billed per search the model runs, so it's opt-in by default. |
-| `ASK_COOLDOWN_MS` | `5000` | Time between AI questions per person. |
-| `MAX_HISTORY_MESSAGES` / `HISTORY_TTL_MS` | `10` / 30 min | How much conversation Kaleia remembers and for how long. |
-| `DEFAULT_WEATHER_LOCATIONS` | a list of cities | Cities shown by `/weather` with no location. |
-| `TRIVIA_DIFFICULTIES` | 25 / 40 / 75 coins | Reward and time limit for each trivia difficulty. |
-| `TRIVIA_RANDOM_TOPICS` | 14 topics | Topics picked when nobody names one. |
-| `TRIVIA_QUESTIONS` | 12 questions | Backup questions used only if Gemini is unavailable. |
-| `SLOTS_JACKPOT_MULTIPLIER` | `10` | Three-of-a-kind payout (as profit). |
-| `ASK_KALEIA_PRIVATE` | `true` | Right-click answers are only visible to the person who clicked. |
-| `MOD_LOG_CHANNEL_NAME` | `kaleia-modlog` | Where mod actions are logged. |
-| `WARN_AUTO_TIMEOUT_EVERY` / `WARN_AUTO_TIMEOUT_MS` | `3` / 1 hour | Every Nth warning auto-times out the member (`0` = off). |
-| `BIRTHDAY_CHANNEL_NAME` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
-| `BIRTHDAY_TIMEZONE` / `BIRTHDAY_ANNOUNCE_HOUR` | `America/Chicago` / `9` | When birthdays are announced. |
-| `BIRTHDAY_COINS` | `500` | Birthday bonus, paid once per year. |
-| `MAX_REMINDERS_PER_USER`, `MIN_REMINDER_MS`, `MAX_REMINDER_MS` | 10 / 30 s / 90 d | Reminder limits. |
+| Setting | File | Default | What it controls |
+| --- | --- | --- | --- |
+| `GEMINI_MODEL` | `ai.js` | `gemini-3.8-flash` | Which Gemini model answers questions and writes summaries. |
+| `KALEIA_SYSTEM_PROMPT` | `ai.js` | friendly, concise | Kaleia's personality and length limit. |
+| `SEARCH_BY_DEFAULT` | `ai.js` | `false` | `true` runs Google Search on every question. Search is billed per search the model runs, so it's opt-in by default. |
+| `ASK_COOLDOWN_MS` | `ai.js` | `5000` | Time between AI questions per person. |
+| `MAX_HISTORY_MESSAGES` / `HISTORY_TTL_MS` | `ai.js` | `10` / 30 min | How much conversation Kaleia remembers and for how long. |
+| `ASK_KALEIA_PRIVATE` | `askKaleia.js` | `true` | Right-click answers are only visible to the person who clicked. |
+| `DEFAULT_WEATHER_LOCATIONS` / `WEATHER_TIMEOUT_MS` | `weather.js` | a list of cities / 10 s | Cities shown by `/weather` with no location, and how long to wait for the weather service. |
+| `TRIVIA_DIFFICULTIES` | `games/trivia.js` | 25 / 40 / 75 coins | Reward and time limit for each trivia difficulty. |
+| `TRIVIA_RANDOM_TOPICS` | `games/trivia.js` | 14 topics | Topics picked when nobody names one. |
+| `TRIVIA_QUESTIONS` | `games/trivia.js` | 12 questions | Backup questions used only if Gemini is unavailable. |
+| `SLOTS_JACKPOT_MULTIPLIER` | `games/slots.js` | `10` | Three-of-a-kind payout (as profit). |
+| `DAILY_*`, `STREAK_*` | `economy.js` | see [Daily streaks](#-economy) | Daily reward and streak bonuses. |
+| `WORK_COOLDOWN_MS` / `WORK_MIN_REWARD` / `WORK_MAX_REWARD` | `economy.js` | 1 hour / 50 / 150 | `/work` cooldown and pay range. |
+| `WORK_JOBS` | `economy.js` | 10 jobs | The random job messages for `/work`. |
+| `WEEKLY_COOLDOWN_MS` / `WEEKLY_REWARD` | `economy.js` | 7 days / 750 | `/weekly` cooldown and reward. |
+| `MOD_LOG_CHANNEL_NAME` | `moderation.js` | `kaleia-modlog` | Where mod actions and support tickets go. |
+| `WARN_AUTO_TIMEOUT_EVERY` / `WARN_AUTO_TIMEOUT_MS` | `moderation.js` | `3` / 1 hour | Every Nth warning auto-times out the member (`0` = off). |
+| `TICKET_COOLDOWN_MS` / `TICKET_FOLLOWUP_COOLDOWN_MS` | `tickets.js` | 60 s / 3 s | Time between opening new tickets, and between messages in an open ticket. |
+| `TICKET_MAX_FILES` / `TICKET_MAX_FILE_BYTES` | `tickets.js` | 5 / 8 MB | How many attachments per message get copied into a ticket, and the size limit for copying. |
+| `TICKET_AUTO_ARCHIVE_MIN` | `tickets.js` | 1 week | How long a quiet ticket thread stays visible before hiding itself. |
+| `MAX_ROLE_BUTTONS` / `DANGEROUS_PERMISSIONS` | `roles.js` | 25 / staff permissions | Role-picker size limit, and which permissions block a role from being a button role. |
+| `BIRTHDAY_CHANNEL_NAME` | `birthdays.js` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
+| `BIRTHDAY_TIMEZONE` / `BIRTHDAY_ANNOUNCE_HOUR` | `birthdays.js` | `America/Chicago` / `9` | When birthdays are announced. |
+| `BIRTHDAY_COINS` | `birthdays.js` | `500` | Birthday bonus, paid once per year. |
+| `MAX_REMINDERS_PER_USER`, `MIN_REMINDER_MS`, `MAX_REMINDER_MS` | `reminders.js` | 10 / 30 s / 90 d | Reminder limits. |
+| `AUTO_JOIN_NEW_THREADS` | `threads.js` | `true` | Kaleia joins new threads automatically. |
 
-**Making it your own.** A few strings mention the original owner and are worth changing: the system prompt, the support-ticket messages and channel topic, the `/weather` help text, and the `/help` embed footer. Search `index.js` for `TriLiCiT`.
+**Making it your own.** A few strings mention the original owner and are worth changing: the system prompt, the support-ticket messages, the `/weather` help text, and the `/help` embed footer. Search the `src/` folder for `TriLiCiT` (for example `grep -rn TriLiCiT src/`).
+
+---
+
+## Project layout
+
+`index.js` only starts the bot. Each feature lives in its own file under `src/`:
+
+```text
+index.js                 startup: loads .env, error handlers, ready event, welcome DM, login
+src/
+├── client.js            the Discord client (intents, safe default mentions), shared by every file
+├── storage.js           data folder, safe JSON read/write, userData (XP, levels, coins)
+├── utils.js             small helpers: message splitting, cooldowns, durations
+├── ai.js                Gemini settings, image input, conversation memory, askGemini()
+├── askKaleia.js         right-click Explain / Fact-check / Translate / Ask
+├── economy.js           daily + streaks, /work, /weekly, /gift, rank card
+├── birthdays.js         birthdays and the daily announcement
+├── reminders.js         reminders
+├── summaries.js         /summarize
+├── threads.js           /thread
+├── moderation.js        mod log, warnings, timeouts, kicks, bans, /say
+├── tickets.js           DM support tickets (one thread per ticket)
+├── roles.js             button role pickers
+├── weather.js           weather from wttr.in
+├── help.js              the /help embed
+├── games/               blackjack.js, slots.js, trivia.js, guess.js
+└── commands/
+    ├── definitions.js   every slash command and right-click action Discord shows
+    ├── slash.js         slash command handlers + the interactionCreate listener
+    └── prefix.js        ! commands, DM handling, passive XP (the messageCreate listener)
+```
+
+**Adding a command:** put the logic in the feature's file (or a new one in `src/`), add the definition to `commands/definitions.js`, and add a handler with the same name to `slashHandlers` in `commands/slash.js`. For a `!` version, add an `if (command === '!name')` block in `commands/prefix.js`.
 
 ---
 
@@ -354,11 +443,12 @@ Most settings are constants near the top of `index.js`:
 
 | File | Contents | Location |
 | --- | --- | --- |
-| `userData.json` | XP, levels, coin balances, daily-claim times, and streaks | Railway volume (or next to `index.js` locally) |
+| `userData.json` | XP, levels, coin balances, daily-claim times, and streaks | Railway volume (or the project folder, next to `index.js`, locally) |
 | `reminders.json` | Pending reminders | Same folder as above |
 | `threads.json` | Who asked Kaleia to create each thread | Same folder as above |
 | `warnings.json` | Moderation warnings, per server | Same folder as above |
 | `birthdays.json` | Saved birthdays and the last announcement date | Same folder as above |
+| `tickets.json` | Open support tickets and their threads | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
@@ -374,6 +464,7 @@ reminders.json
 threads.json
 warnings.json
 birthdays.json
+tickets.json
 ```
 
 These files change constantly while the bot runs, so keep them out of git. Otherwise `git pull` can conflict or overwrite live data. Consider backing up `userData.json` occasionally, since it holds your whole economy.
@@ -385,7 +476,8 @@ These files change constantly while the bot runs, so keep them out of git. Other
 - **The shop is display-only.** `/shop` lists items and prices but there's no `/buy` command yet.
 - **Blackjack is a single hand, no splits or insurance.** Your bet is held while you play, so if the bot restarts in the middle of a hand, that bet is lost.
 - **Gemini memory is temporary.** It resets on restart or redeploy and after 30 idle minutes. Images aren't remembered, only a note that one was attached.
-- **Support tickets** go to the first server the bot is in, so they're designed for a single-server bot. Birthdays are also saved once per person (for the server where they set it).
+- **Support tickets** go to the first server the bot is in, so they're designed for a single-server bot. Attachments over 8 MB are only linked, and those DM links expire after a while, so download anything important. Birthdays are also saved once per person (for the server where they set it).
+- **Ticket staff replies go through `/reply` or `!reply`.** Typing normally in a ticket thread is staff-only chat and isn't sent to the member.
 - **Birthdays need the bot online at announcement time.** If the bot is down for the whole day, that day's announcement is skipped. If it comes back later the same day, it announces then.
 - **Trivia and right-click actions use Gemini,** so each round or click is one API request. Cooldowns keep that in check.
 - **Google Search grounding:** Google's terms for grounding include displaying Search Suggestions, a widget a Discord bot can't render. The bot shows the searches and source links instead. Review Google's current terms if you use search beyond a personal server.
