@@ -2,6 +2,7 @@
 const path = require('path');
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { client } = require('./client');
+const { getStaffRoles } = require('./staff');
 const { DATA_DIR, readJsonFile, writeJsonFile } = require('./storage');
 const { formatDuration } = require('./utils');
 
@@ -10,7 +11,7 @@ const { formatDuration } = require('./utils');
 // ====================================================
 // Every mod action (kick, ban, timeout, warn, clear) is logged in a private #kaleia-modlog channel.
 // Support tickets also live here, one thread per ticket (see tickets.js).
-// Kaleia creates it if it's missing, hidden from @everyone. Add your mod role to it so staff can see it.
+// Kaleia creates it if it's missing, hidden from @everyone, and makes sure the staff roles (staff.js) can see it.
 const MOD_LOG_CHANNEL_NAME = 'kaleia-modlog';
 const WARNINGS_FILE = path.join(DATA_DIR, 'warnings.json');
 const WARN_AUTO_TIMEOUT_EVERY = 3;                 // every 3rd warning auto-times out the member (0 = off)
@@ -25,9 +26,33 @@ const cleanReason = (reason) => (reason || '').trim().slice(0, 400) || 'No reaso
 
 // Finds #kaleia-modlog, or creates it (private) the first time something needs logging
 const modLogCreating = new Map(); // guildId -> pending create, so two actions at once don't make two channels
+// What staff roles get in the mod log (view it, read history, and talk in ticket threads)
+const STAFF_MOD_LOG_PERMISSIONS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages, PermissionFlagsBits.SendMessagesInThreads];
+const staffAccessChecked = new Set(); // guildIds already checked since startup
+
+// Gives the staff roles access to an existing mod log (once per startup). Needs Manage Roles; skipped quietly if not allowed.
+// Never throws: a problem here must not stop a ticket or log entry from going through.
+async function ensureStaffModLogAccess(channel, guild) {
+    if (staffAccessChecked.has(guild.id)) return;
+    staffAccessChecked.add(guild.id);
+    try {
+        for (const role of getStaffRoles(guild)) {
+            if (channel.permissionsFor(role)?.has(STAFF_MOD_LOG_PERMISSIONS)) continue;
+            await channel.permissionOverwrites.edit(role, { ViewChannel: true, ReadMessageHistory: true, SendMessages: true, SendMessagesInThreads: true }, { reason: 'Kaleia: staff role access to the mod log' })
+                .then(() => console.log(`🔑 Gave ${role.name} access to #${channel.name}`))
+                .catch(err => console.error(`Could not give ${role.name} access to #${channel.name}:`, err.message));
+        }
+    } catch (err) {
+        console.error('Staff mod log access check failed:', err.message);
+    }
+}
+
 async function getModLogChannel(guild) {
     const existing = guild.channels.cache.find(c => c.name === MOD_LOG_CHANNEL_NAME && c.type === ChannelType.GuildText);
-    if (existing) return existing;
+    if (existing) {
+        await ensureStaffModLogAccess(existing, guild);
+        return existing;
+    }
     if (!modLogCreating.has(guild.id)) {
         const creating = guild.channels.create({
             name: MOD_LOG_CHANNEL_NAME,
@@ -35,6 +60,7 @@ async function getModLogChannel(guild) {
             topic: 'Kaleia logs moderation actions here.',
             permissionOverwrites: [
                 { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+                ...getStaffRoles(guild).map(role => ({ id: role.id, allow: STAFF_MOD_LOG_PERMISSIONS })),
                 // Thread permissions are for support tickets (one thread per ticket)
                 { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.SendMessagesInThreads, PermissionFlagsBits.ManageThreads, PermissionFlagsBits.ReadMessageHistory] }
             ],

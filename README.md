@@ -1,6 +1,6 @@
 # 🤖 Kaleiabot
 
-**Kaleia** is a multi-purpose Discord bot built with [discord.js](https://discord.js.org) and the [Google Gemini API](https://ai.google.dev/gemini-api/docs). She chats with Gemini (with image input, live Google Search, and short-term memory), explains or fact-checks any message from the right-click menu, runs a levels-and-coins economy with AI-written trivia and other mini-games, celebrates birthdays, sets reminders, summarizes channels, manages threads, handles private support tickets over DM (one thread per ticket), hands out roles from button pickers, and has a full moderation toolkit with warnings and a mod log.
+**Kaleia** is a multi-purpose Discord bot built with [discord.js](https://discord.js.org) and the [Google Gemini API](https://ai.google.dev/gemini-api/docs). She chats with Gemini (with image input, live Google Search, and short-term memory), explains or fact-checks any message from the right-click menu, runs a levels-and-coins economy with AI-written trivia and other mini-games, celebrates birthdays, sets reminders, summarizes channels, manages threads, handles private support tickets over DM (one thread per ticket), hands out roles from button pickers, collects suggestions with vote buttons, and has a full moderation toolkit with warnings and a mod log.
 
 Almost every feature works two ways: as a **slash command** (`/ask`) and as a classic **`!` command** (`!ask`).
 
@@ -21,6 +21,8 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
   - [Info & weather](#-info--weather)
   - [Threads](#-threads)
   - [Role pickers](#-role-pickers)
+  - [Suggestions](#-suggestions)
+  - [Staff roles](#-staff-roles)
   - [Staff & moderation](#-staff--moderation)
   - [DMs & support tickets](#-dms--support-tickets)
 - [How the features work](#how-the-features-work)
@@ -47,10 +49,11 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 🎮 **Mini-games** | Button-based blackjack, AI-written trivia on any topic, slots, coin flip, number guessing, and rock-paper-scissors. |
 | 🎂 **Birthdays** | Members save their birthday and get a shout-out plus bonus coins on the day. |
 | 🧵 **Threads** | Create, edit, archive, lock, and manage threads, including private ones. |
-| 🎫 **Support tickets** | Members DM the bot (text and attachments) and each person gets their own ticket thread in the mod log, where staff reply and close it. |
+| 🎫 **Support tickets** | Members DM the bot (text and attachments). Staff roles get pinged, and each person gets their own ticket thread with Claim / Close buttons, transcripts on close, and blocking for abusers. |
 | 🎭 **Role pickers** | Staff post a message with role buttons, and members click to give themselves roles. Supports "pick one" panels. |
+| 💡 **Suggestions** | `/suggest` posts an idea with 👍/👎 vote buttons and a discussion thread. Staff approve, deny, or mark it under consideration, and the author gets a DM. |
 | 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
-| 📣 **Staff tools** | Reply to support tickets and post messages as the bot. |
+| 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
 | 👋 **Welcome DM** | New members get a private welcome message with a quick guide. |
 
@@ -234,6 +237,35 @@ Staff with **Manage Roles** post a message with buttons. Members click a button 
 - Kaleia needs **Manage Roles**, and her role must be **above** every role on the picker.
 - Answers to clicks are private, so the channel stays clean. Pickers keep working after restarts because each button stores its role, so there's no data file.
 
+### 💡 Suggestions
+
+| Slash command | `!` command | What it does |
+| --- | --- | --- |
+| `/suggest idea` | `!suggest <idea>` | Post an idea to **#suggestions** with 👍 / 👎 vote buttons and a discussion thread. |
+| `/suggestion approve number [reason]` | *(slash only, staff)* | Mark it ✅ Approved. Voting closes. |
+| `/suggestion deny number [reason]` | *(slash only, staff)* | Mark it ❌ Denied. Voting closes. |
+| `/suggestion consider number [reason]` | *(slash only, staff)* | Mark it 🤔 Under consideration. Voting stays open. |
+
+- Each suggestion gets a number (#1, #2, …) shown on its message. Staff use that number to review it.
+- **Voting:** click 👍 or 👎 to vote, click the other one to switch, and click the same one again to take your vote back. The buttons show the live counts, and you get a private confirmation.
+- The author gets a **DM** whenever staff review their suggestion, including the staff note.
+- **#suggestions** is created automatically if it's missing. Everyone can read it and vote, but only Kaleia posts there. Discussion happens in each suggestion's thread.
+- One suggestion per person every 5 minutes, 10-1000 characters. Saved in `suggestions.json`.
+
+### 👮 Staff roles
+
+Staff are set in `src/staff.js`:
+
+```js
+const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
+```
+
+- These roles get **pinged** for every new support ticket, get **access to the mod log**, and can use every staff part of **tickets** (Claim/Close buttons, `/reply`, `/ticket`) and **suggestions** (`/suggestion`).
+- Anyone with **Manage Messages** (or the server owner) also counts as staff, so things keep working if a role is renamed. Role names must match exactly, braces included. **If you rename a role in Discord, update it here too.**
+- **Where staff commands show up:** Discord hides `/ticket` and `/suggestion` from people without Manage Messages. If a staff role doesn't have that permission, show the commands to it in **Server Settings → Integrations → Kaleia** (pick the command → add the role). The Claim/Close buttons work for staff roles either way.
+- The moderation commands (`/ban`, `/kick`, `/timeout`, …) still follow Discord's own permissions, so the staff roles need those permissions (or Administrator) to use them.
+- Pinging roles: if a staff role isn't set to **"Allow anyone to @mention this role"**, Kaleia needs the **Mention Everyone** permission to ping it.
+
 ### 🛡️ Staff & moderation
 
 | Slash command | `!` command | Permission needed | What it does |
@@ -247,13 +279,15 @@ Staff with **Manage Roles** post a message with buttons. Members click a button 
 | `/ban user [reason] [delete_messages]` | `!ban @user [reason]` | Ban Members | Ban a member, even one who already left. Can also delete their last 24 hours or 7 days of messages. |
 | `/unban user_id [reason]` | *(slash only)* | Ban Members | Unban someone by their user ID. |
 | `/clear amount` | `!clear <1-99>` | Manage Messages | Bulk delete recent messages. Discord can't bulk-delete messages older than 14 days. If Kaleia is missing permissions, the mod is told instead of nothing happening. |
-| `/reply message [user_id]` | `!reply <message>` or `!reply <userId> <message>` | Manage Messages | Answer a support ticket. Inside a ticket thread you don't need the user ID. DMs the member and logs the reply in the thread. Type `\n` for a new line in `/reply`. |
-| `/ticket close [reason] [user]` | *(slash only)* | Manage Messages | Close a support ticket: DMs the member (with the reason), then locks and archives the thread. |
-| `/ticket list` | *(slash only)* | Manage Messages | See every open ticket with a link to its thread. |
+| `/reply message [user_id]` | `!reply <message>` or `!reply <userId> <message>` | Staff role or Manage Messages | Answer a support ticket. Inside a ticket thread you don't need the user ID. DMs the member and logs the reply in the thread. Type `\n` for a new line in `/reply`. |
+| `/ticket close [reason] [user]` | *(slash only)* | Staff role or Manage Messages | Close a support ticket (same as the 🔒 button, but with a reason): saves a transcript, DMs the member, then locks and archives the thread. |
+| `/ticket list` | *(slash only)* | Staff role or Manage Messages | Every open ticket with its thread, who claimed it, and who's blocked. |
+| `/ticket block [user] [reason]` / `/ticket unblock [user]` | *(slash only)* | Staff role or Manage Messages | Stop (or allow again) someone opening support tickets. Blocking closes their open ticket. Logged in the mod log. |
+| `/suggestion approve\|deny\|consider number [reason]` | *(slash only)* | Staff role or Manage Messages | Review a suggestion (see [Suggestions](#-suggestions)). |
 | `/say message [channel]` | `!say [#channel] <message>` | Manage Messages | Post a message as the bot. Type `\n` for a new line in `/say`. |
 
 **Moderation details**
-- **Mod log:** every warn, timeout, kick, ban, unban, and clear is posted to **#kaleia-modlog**. Support tickets live there too, each in its own thread. Kaleia creates it the first time it's needed, hidden from everyone. **Add your mod role to that channel** so staff can see it.
+- **Mod log:** every warn, timeout, kick, ban, unban, clear, and ticket block is posted to **#kaleia-modlog**. Support tickets live there too, each in its own thread. Kaleia creates the channel the first time it's needed, hidden from everyone except the **staff roles**, and on startup she gives the staff roles access to an existing mod log if they're missing it (this needs **Manage Roles**).
 - **Automatic timeouts:** every 3rd warning times the member out for 1 hour (`WARN_AUTO_TIMEOUT_EVERY`, `WARN_AUTO_TIMEOUT_MS`; set the first to `0` to turn it off).
 - **Role checks:** mods can't act on themselves, the server owner, Kaleia, or anyone whose highest role is the same as or above their own. Kaleia's role also has to be above the target's.
 - **DM notices:** warned, timed-out, kicked, and banned members get a DM with the reason. The mod is told if their DMs are closed.
@@ -264,16 +298,22 @@ Staff with **Manage Roles** post a message with buttons. Members click a button 
 ### 🎫 DMs & support tickets
 
 **How a ticket works**
-1. A member **DMs the bot a plain message** (no `!`). Kaleia posts a ticket card in the private **#kaleia-modlog** channel (created automatically if missing) and opens a **thread** on it just for that person.
+1. A member **DMs the bot a plain message** (no `!`). Kaleia posts a ticket card in the private **#kaleia-modlog** channel (created automatically if missing), **pings the staff roles**, and opens a **thread** on the card just for that person.
 2. Everything else they DM goes into **the same thread** (Kaleia reacts ✅ so they know it arrived), until the ticket is closed.
-3. Staff answer **inside the thread** with `/reply message:<text>` or `!reply <text>`. The member gets it as a DM and the reply is logged in the thread. **Plain messages in the thread are never sent to the member**, so staff can discuss the ticket there.
-4. Staff close it with `/ticket close [reason]` (the member gets a DM), or the member sends `!close` in DMs. The thread is locked and archived, and their next DM opens a fresh ticket.
+3. A staff member presses **🙋 Claim** on the card so everyone knows who's handling it. Pressing it again unclaims, and others see "already claimed" if they try.
+4. Staff answer **inside the thread** with `/reply message:<text>` or `!reply <text>`. The member gets it as a DM and the reply is logged in the thread. **Plain messages in the thread are never sent to the member**, so staff can discuss the ticket there.
+5. Staff close it with the **🔒 Close** button or `/ticket close [reason]`, or the member sends `!close` in DMs. Kaleia saves a **transcript**, the card turns grey with the buttons removed, the thread is locked and archived, and their next DM opens a fresh ticket.
+
+**Transcripts**
+- The **full transcript** (including staff-only notes) is attached as a `.txt` file in the thread when it closes.
+- The **member gets their own copy** by DM, with only their messages and staff replies. Staff-only notes are never included. Turn this off with `TICKET_DM_TRANSCRIPT`.
 
 **Ticket details**
 - **Attachments** (screenshots, files) come through too. Files up to 8 MB (up to 5 per message) are copied into the thread, since Discord's DM attachment links expire. Every attachment is also listed as a link. A DM with only an attachment and no text still counts.
 - **Spam limits:** a new ticket can be opened once a minute per person, and messages into an open ticket are limited to one every 3 seconds.
-- Open tickets are saved in `tickets.json`, so they survive restarts. A quiet thread hides itself after a week but reopens on the next message. If staff delete a ticket thread, the ticket is forgotten.
-- `/ticket list` shows every open ticket. `/reply user_id:<id>` still works from anywhere if you need it.
+- **Blocking:** `/ticket block` stops someone from opening tickets and closes any open one. Their DMs get one polite "you can't open tickets" reply a minute, and nothing reaches staff. `/ticket unblock` undoes it.
+- Open tickets and blocks are saved in `tickets.json`, so they survive restarts. A quiet thread hides itself after a week but reopens on the next message. If staff delete a ticket thread, the ticket is forgotten.
+- `/reply user_id:<id>` still works from anywhere if you need it.
 - If Kaleia can't create threads in the mod log, she still posts the ticket card there (like before) so nothing is lost.
 
 **Other DM features**
@@ -291,11 +331,11 @@ Staff with **Manage Roles** post a message with buttons. Members click a button 
 
 **Ping protection.** The bot's default for every message is "user pings only", so text people type (an `!8ball` question, a `!weather` location, a trivia topic) can never make Kaleia ping `@everyone`, `@here`, or a role, even if she has Administrator. Only `/say`/`!say` can, and only for staff who have the **Mention Everyone** permission themselves.
 
-**Buttons.** Blackjack buttons are handled by the message that started the hand. Role-picker buttons are handled globally by their ID, so they work on old messages and after restarts.
+**Buttons.** Blackjack buttons are handled by the message that started the hand. Role-picker, ticket, and suggestion buttons are handled globally by their ID, so they work on old messages and after restarts.
 
 **Slash commands and right-click actions** are registered globally every time the bot starts. The first time, they can take a little while to appear in Discord. `!` commands keep working alongside them.
 
-**Persistence.** Economy data, reminders, threads, warnings, birthdays, and open tickets are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
+**Persistence.** Economy data, reminders, threads, warnings, birthdays, tickets, and suggestions are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
 
 ---
 
@@ -339,9 +379,10 @@ Never commit this file. It belongs in `.gitignore`.
 - Manage Messages (`/clear`)
 - Attach Files (copies ticket attachments)
 - Kick Members, Ban Members, Moderate Members (moderation commands)
-- Manage Roles (role pickers; Kaleia's role must be above the roles she hands out)
-- Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads and ticket threads)
-- Manage Channels (only needed so the bot can create `#kaleia-modlog`; skip it by creating that channel yourself. If you do, give Kaleia **View Channel, Send Messages, Embed Links, Attach Files, Create Public Threads, Send Messages in Threads,** and **Manage Threads** there)
+- Manage Roles (role pickers, and giving the staff roles access to the mod log; Kaleia's role must be above the roles she hands out)
+- Mention Everyone (only needed to ping staff roles that aren't set as mentionable)
+- Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads, ticket threads, and suggestion threads)
+- Manage Channels (only needed so the bot can create `#kaleia-modlog` and `#suggestions`; skip it by creating those channels yourself. If you do, give Kaleia **View Channel, Send Messages, Embed Links, Attach Files, Create Public Threads, Send Messages in Threads,** and **Manage Threads** there)
 
 Giving the bot **Administrator** covers all of these.
 
@@ -351,7 +392,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 48 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 50 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -365,7 +406,7 @@ Kaleia is a long-running process holding a WebSocket connection to Discord, so s
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 48 slash commands`.
+Check the deploy logs for the login message and `Registered 50 slash commands`.
 
 ---
 
@@ -395,6 +436,12 @@ Settings are constants at the top of each feature's file in `src/`:
 | `TICKET_COOLDOWN_MS` / `TICKET_FOLLOWUP_COOLDOWN_MS` | `tickets.js` | 60 s / 3 s | Time between opening new tickets, and between messages in an open ticket. |
 | `TICKET_MAX_FILES` / `TICKET_MAX_FILE_BYTES` | `tickets.js` | 5 / 8 MB | How many attachments per message get copied into a ticket, and the size limit for copying. |
 | `TICKET_AUTO_ARCHIVE_MIN` | `tickets.js` | 1 week | How long a quiet ticket thread stays visible before hiding itself. |
+| `TICKET_DM_TRANSCRIPT` / `TRANSCRIPT_MAX_MESSAGES` | `tickets.js` | `true` / 2000 | Send the member their transcript when a ticket closes, and how many messages a transcript reads. |
+| `STAFF_ROLE_NAMES` | `staff.js` | `{DnS}SysAdmin`, `{DnS}Admin` | Who counts as staff (see [Staff roles](#-staff-roles)). |
+| `PING_STAFF_ON_NEW_TICKET` | `staff.js` | `true` | Ping the staff roles when a new ticket comes in. |
+| `SUGGESTIONS_CHANNEL_NAME` | `suggestions.js` | `suggestions` | Where suggestions are posted (created if missing). |
+| `SUGGESTION_COOLDOWN_MS` / `SUGGESTION_MIN_LENGTH` / `SUGGESTION_MAX_LENGTH` | `suggestions.js` | 5 min / 10 / 1000 | Suggestion limits. |
+| `SUGGESTION_THREADS` | `suggestions.js` | `true` | Open a discussion thread on every suggestion. |
 | `MAX_ROLE_BUTTONS` / `DANGEROUS_PERMISSIONS` | `roles.js` | 25 / staff permissions | Role-picker size limit, and which permissions block a role from being a button role. |
 | `BIRTHDAY_CHANNEL_NAME` | `birthdays.js` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
 | `BIRTHDAY_TIMEZONE` / `BIRTHDAY_ANNOUNCE_HOUR` | `birthdays.js` | `America/Chicago` / `9` | When birthdays are announced. |
@@ -424,7 +471,9 @@ src/
 ├── summaries.js         /summarize
 ├── threads.js           /thread
 ├── moderation.js        mod log, warnings, timeouts, kicks, bans, /say
-├── tickets.js           DM support tickets (one thread per ticket)
+├── staff.js             staff roles: who's staff, staff pings
+├── tickets.js           DM support tickets (threads, claim/close, transcripts, blocks)
+├── suggestions.js       /suggest with vote buttons + staff review
 ├── roles.js             button role pickers
 ├── weather.js           weather from wttr.in
 ├── help.js              the /help embed
@@ -448,7 +497,8 @@ src/
 | `threads.json` | Who asked Kaleia to create each thread | Same folder as above |
 | `warnings.json` | Moderation warnings, per server | Same folder as above |
 | `birthdays.json` | Saved birthdays and the last announcement date | Same folder as above |
-| `tickets.json` | Open support tickets and their threads | Same folder as above |
+| `tickets.json` | Open support tickets (thread, card, who claimed it) and members blocked from tickets | Same folder as above |
+| `suggestions.json` | Every suggestion, its votes, and its status | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
@@ -465,6 +515,7 @@ threads.json
 warnings.json
 birthdays.json
 tickets.json
+suggestions.json
 ```
 
 These files change constantly while the bot runs, so keep them out of git. Otherwise `git pull` can conflict or overwrite live data. Consider backing up `userData.json` occasionally, since it holds your whole economy.
@@ -478,6 +529,7 @@ These files change constantly while the bot runs, so keep them out of git. Other
 - **Gemini memory is temporary.** It resets on restart or redeploy and after 30 idle minutes. Images aren't remembered, only a note that one was attached.
 - **Support tickets** go to the first server the bot is in, so they're designed for a single-server bot. Attachments over 8 MB are only linked, and those DM links expire after a while, so download anything important. Birthdays are also saved once per person (for the server where they set it).
 - **Ticket staff replies go through `/reply` or `!reply`.** Typing normally in a ticket thread is staff-only chat and isn't sent to the member.
+- **Transcripts** read the last 2000 messages of a ticket. Tickets opened before the Claim/Close update don't have buttons, but `/ticket close` still works on them.
 - **Birthdays need the bot online at announcement time.** If the bot is down for the whole day, that day's announcement is skipped. If it comes back later the same day, it announces then.
 - **Trivia and right-click actions use Gemini,** so each round or click is one API request. Cooldowns keep that in check.
 - **Google Search grounding:** Google's terms for grounding include displaying Search Suggestions, a widget a Discord bot can't render. The bot shows the searches and source links instead. Review Google's current terms if you use search beyond a personal server.

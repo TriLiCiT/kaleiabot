@@ -329,6 +329,25 @@ const slashCommands = [
         ]
     },
     {
+        name: 'suggest',
+        description: 'Share an idea for the server (everyone can vote on it)',
+        options: [{ name: 'idea', description: 'Your suggestion', type: Opt.String, required: true, minLength: 10, maxLength: 1000 }]
+    },
+    {
+        name: 'suggestion',
+        description: 'Staff: approve, deny, or consider a suggestion',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: ['approve', 'deny', 'consider'].map(name => ({
+            type: Opt.Subcommand,
+            name,
+            description: `${name[0].toUpperCase()}${name.slice(1)} a suggestion (the author gets a DM)`,
+            options: [
+                { name: 'number', description: 'The suggestion number (#)', type: Opt.Integer, required: true, minValue: 1 },
+                { name: 'reason', description: 'A note shown on the suggestion and sent to the author', type: Opt.String, maxLength: 500 }
+            ]
+        }))
+    },
+    {
         name: 'roles',
         description: 'Make role-picker messages where members click buttons to get roles',
         defaultMemberPermissions: PermissionFlagsBits.ManageRoles,
@@ -385,7 +404,22 @@ const slashCommands = [
                     { name: 'user', description: 'Only needed outside the ticket thread', type: Opt.User }
                 ]
             },
-            { type: Opt.Subcommand, name: 'list', description: 'See all open support tickets' }
+            { type: Opt.Subcommand, name: 'list', description: 'See all open support tickets (and who is blocked)' },
+            {
+                type: Opt.Subcommand,
+                name: 'block',
+                description: 'Stop someone from opening support tickets (closes their open one)',
+                options: [
+                    { name: 'user', description: 'Only needed outside their ticket thread', type: Opt.User },
+                    { name: 'reason', description: 'Why (staff only, logged in the mod log)', type: Opt.String, maxLength: 400 }
+                ]
+            },
+            {
+                type: Opt.Subcommand,
+                name: 'unblock',
+                description: 'Let someone open support tickets again',
+                options: [{ name: 'user', description: 'Who to unblock', type: Opt.User }]
+            }
         ]
     },
 

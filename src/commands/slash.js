@@ -17,7 +17,9 @@ const { initUser, saveData, userData } = require('../storage');
 const { DEFAULT_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = require('../summaries');
 const { threadSubcommands } = require('../threads');
 const { ROLE_BUTTON_PREFIX, handleRoleButton, roleSubcommands } = require('../roles');
-const { closeTicket, openTicketsText, replyToTicket, ticketUserForThread } = require('../tickets');
+const { isStaff } = require('../staff');
+const { SUGGESTION_BUTTON_PREFIX, createSuggestion, handleSuggestionButton, reviewSuggestion } = require('../suggestions');
+const { TICKET_BUTTON_PREFIX, blockFromTickets, closeTicket, handleTicketButton, openTicketsText, replyToTicket, ticketUserForThread, unblockFromTickets } = require('../tickets');
 const { EPHEMERAL, parseDuration, splitMessage } = require('../utils');
 const { DEFAULT_WEATHER_LOCATIONS, getWeather } = require('../weather');
 
@@ -569,7 +571,7 @@ const slashHandlers = {
     },
 
     async reply(interaction) {
-        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
+        if (!isStaff(interaction.member)) {
             return interaction.reply({ content: '❌ You do not have permission to reply to support tickets.', flags: EPHEMERAL });
         }
         // Inside a ticket thread, user_id can be left out
@@ -585,6 +587,22 @@ const slashHandlers = {
         return interaction.editReply(result.error || result.text);
     },
 
+    async suggest(interaction) {
+        await interaction.deferReply({ flags: EPHEMERAL });
+        const result = await createSuggestion(interaction.member, interaction.options.getString('idea', true));
+        return interaction.editReply(result.error || result.text);
+    },
+
+    async suggestion(interaction) {
+        if (!isStaff(interaction.member)) {
+            return interaction.reply({ content: '❌ Only staff can review suggestions.', flags: EPHEMERAL });
+        }
+        const status = { approve: 'approved', deny: 'denied', consider: 'considering' }[interaction.options.getSubcommand()];
+        await interaction.deferReply({ flags: EPHEMERAL });
+        const result = await reviewSuggestion(interaction.user, interaction.guild, interaction.options.getInteger('number', true), status, interaction.options.getString('reason'));
+        return interaction.editReply({ content: result.error || result.text, allowedMentions: { parse: [] } });
+    },
+
     async roles(interaction) {
         if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageRoles)) {
             return interaction.reply({ content: '❌ Role pickers need the **Manage Roles** permission.', flags: EPHEMERAL });
@@ -593,12 +611,23 @@ const slashHandlers = {
     },
 
     async ticket(interaction) {
-        if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageMessages)) {
-            return interaction.reply({ content: '❌ Managing tickets needs the **Manage Messages** permission.', flags: EPHEMERAL });
+        if (!isStaff(interaction.member)) {
+            return interaction.reply({ content: '❌ Only staff can manage tickets.', flags: EPHEMERAL });
         }
         const sub = interaction.options.getSubcommand();
         if (sub === 'list') {
             return interaction.reply({ content: openTicketsText(interaction.guildId), allowedMentions: { parse: [] }, flags: EPHEMERAL });
+        }
+        if (sub === 'block' || sub === 'unblock') {
+            const userId = interaction.options.getUser('user')?.id || ticketUserForThread(interaction.channelId);
+            if (!userId) return interaction.reply({ content: `⚠️ Pick the member with \`user\`, or run \`/ticket ${sub}\` inside their ticket thread.`, flags: EPHEMERAL });
+            if (sub === 'unblock') {
+                const result = unblockFromTickets(userId, interaction.user);
+                return interaction.reply({ content: result.error || result.text, allowedMentions: { parse: [] }, flags: EPHEMERAL });
+            }
+            await interaction.deferReply({ flags: EPHEMERAL });
+            const result = await blockFromTickets(userId, interaction.user, interaction.options.getString('reason'));
+            return interaction.editReply({ content: result.error || result.text, allowedMentions: { parse: [] } });
         }
 
         // close: the ticket in this thread, or the member picked with `user`
@@ -639,6 +668,10 @@ client.on('interactionCreate', async (interaction) => {
         run = () => handleAskModal(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(ROLE_BUTTON_PREFIX)) {
         run = () => handleRoleButton(interaction);
+    } else if (interaction.isButton() && interaction.customId.startsWith(TICKET_BUTTON_PREFIX)) {
+        run = () => handleTicketButton(interaction);
+    } else if (interaction.isButton() && interaction.customId.startsWith(SUGGESTION_BUTTON_PREFIX)) {
+        run = () => handleSuggestionButton(interaction);
     } else {
         return; // other buttons are handled by their own collectors (blackjack)
     }

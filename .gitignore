@@ -5,7 +5,7 @@ node_modules/
 dist/
 build/
 github_kaleiabot_token.txt
-*:Zone.Identifier
+
 # Live bot data (Railway volume). Never commit these, or a push could overwrite live data.
 userData.json
 reminders.json
@@ -13,3 +13,4 @@ threads.json
 warnings.json
 birthdays.json
 tickets.json
+suggestions.json

@@ -14,6 +14,8 @@ const { addReminder, reminderProblem } = require('../reminders');
 const { initUser, saveData, userData } = require('../storage');
 const { DEFAULT_SUMMARY_MESSAGES, MAX_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = require('../summaries');
 const { createThreadFor } = require('../threads');
+const { isStaff } = require('../staff');
+const { createSuggestion } = require('../suggestions');
 const { closeTicket, forwardSupportTicket, replyToTicket, ticketUserForThread } = require('../tickets');
 const { parseDuration, splitMessage } = require('../utils');
 const { DEFAULT_WEATHER_LOCATIONS, getWeather } = require('../weather');
@@ -44,7 +46,11 @@ client.on('messageCreate', async (message) => {
         // The member closes their own support ticket
         if (command === '!close') {
             const result = await closeTicket(message.author.id, null, null);
-            return message.reply(result.error ? '📭 You don\'t have an open ticket. Send me a normal message to open one.' : '🔒 Your ticket is closed. Thanks! Send me a new message any time if you need help again.');
+            if (result.error) return message.reply('📭 You don\'t have an open ticket. Send me a normal message to open one.');
+            return message.reply({
+                content: `🔒 Your ticket is closed. Thanks! Send me a new message any time if you need help again.${result.memberFile ? '\n📄 Here\'s a copy of our conversation.' : ''}`,
+                files: result.memberFile ? [result.memberFile] : []
+            });
         }
 
         // Any other ! command is a command, not a support request, so don't turn it into a ticket
@@ -112,7 +118,7 @@ client.on('messageCreate', async (message) => {
     // 🎫 STAFF TICKET REPLY COMMAND
     // ----------------------------------------------------
     if (command === '!reply') {
-        if (!message.member.permissions.has(PermissionFlagsBits.ManageMessages)) {
+        if (!isStaff(message.member)) {
             return message.reply('❌ You do not have permission to reply to support tickets.');
         }
 
@@ -178,6 +184,11 @@ client.on('messageCreate', async (message) => {
         const target = message.mentions.users.first() || message.author;
         initUser(target.id);
         return message.channel.send(`💰 **${target.username}** currently has **${userData[target.id].balance} coins**.`);
+    }
+
+    if (command === '!suggest') {
+        const result = await createSuggestion(message.member, args.join(' '));
+        return message.reply({ content: result.error || result.text, allowedMentions: { parse: [], repliedUser: true } });
     }
 
     if (command === '!work') {

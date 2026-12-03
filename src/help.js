@@ -46,7 +46,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🎭 Fun & Utilities',
-                value: '• `!8ball <question>` | `!roll` | `!avatar` | `!poll` | `!rps`'
+                value: '• `!8ball <question>` | `!roll` | `!avatar` | `!poll` | `!rps`\n• `/suggest <idea>` - Share an idea, everyone votes with buttons'
             },
             {
                 name: '📊 Server Info & Weather',
@@ -54,7 +54,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🛡️ Moderation',
-                value: '• `/warn` | `/warnings` | `/clearwarnings` - Warnings (every 3rd = auto 1h timeout)\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban`\n• `/clear <1-99>` | `/say [#channel] <message>`\n• Every action is logged in #kaleia-modlog. Most also work with `!`.\n• `/ticket close` | `/ticket list` - Manage support tickets\n• `/roles create` | `/roles add` | `/roles remove` - Button role pickers'
+                value: '• `/warn` | `/warnings` | `/clearwarnings` - Warnings (every 3rd = auto 1h timeout)\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban`\n• `/clear <1-99>` | `/say [#channel] <message>`\n• Every action is logged in #kaleia-modlog. Most also work with `!`.\n• `/ticket close` | `/ticket list` | `/ticket block` - Manage support tickets (or use the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider` - Review suggestions\n• `/roles create` | `/roles add` | `/roles remove` - Button role pickers'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }
