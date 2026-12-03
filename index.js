@@ -392,20 +392,10 @@ client.on('messageCreate', async (message) => {
 
         if (!targetGuild) return;
 
-        let supportChannel = targetGuild.channels.cache.find(c => c.name === 'kaleia-support');
-
-        // Create #support-tickets channel if it doesn't exist
+        // Support tickets go to the private mod log channel (created automatically if missing)
+        const supportChannel = await getModLogChannel(targetGuild);
         if (!supportChannel) {
-            try {
-                supportChannel = await targetGuild.channels.create({
-                    name: 'kaleia-support',
-                    type: ChannelType.GuildText,
-                    topic: 'Direct Help With Kaleia with TriLiCiT(Dev)'
-                });
-            } catch (err) {
-                console.error('Failed to create #kaleia-support channel:', err);
-                return message.reply('❌ Unable to process this request. Please contact TriLiCiT directly');
-            }
+            return message.reply('❌ Unable to process this request. Please contact TriLiCiT directly');
         }
 
         const ticketEmbed = {
@@ -419,7 +409,12 @@ client.on('messageCreate', async (message) => {
             timestamp: new Date()
         };
 
-        await supportChannel.send({ embeds: [ticketEmbed] });
+        try {
+            await supportChannel.send({ embeds: [ticketEmbed], allowedMentions: { parse: [] } });
+        } catch (err) {
+            console.error('Failed to post support ticket:', err);
+            return message.reply('❌ Unable to process this request. Please contact TriLiCiT directly');
+        }
         return message.reply('✅ Your message has been forwarded to TriLiCiT');
     }
 
@@ -440,7 +435,10 @@ client.on('messageCreate', async (message) => {
         if (userData[userId].xp >= userData[userId].level * 100) {
             userData[userId].level += 1;
             userData[userId].balance += 50; // Bonus 50 coins on level up
-            message.channel.send(`🎉 **Congratulations ${message.author}!** You've reached **Level ${userData[userId].level}** and earned **50 bonus coins**! 🪙`);
+            // Level-ups are sent privately by DM so the channel isn't spammed
+            const newLevel = userData[userId].level;
+            message.author.send(`🎉 **Congratulations!** You've reached **Level ${newLevel}** in **${message.guild.name}** and earned **50 bonus coins**! 🪙`)
+                .catch(() => console.log(`Could not DM level-up to ${message.author.tag} (DMs closed).`));
         }
         saveData();
     }

@@ -128,7 +128,7 @@ Right-click a message (long-press on mobile) → **Apps**, then pick one:
 | `/leaderboard` | `!leaderboard` or `!lb` | Top 10 chatters by level and XP. |
 
 - Chatting earns **15-30 XP**, at most once per minute.
-- Level up when XP reaches **current level × 100**. Each level-up announces itself and awards **50 bonus coins**.
+- Level up when XP reaches **current level × 100**. Each level-up awards **50 bonus coins** and is announced to you privately by DM (skipped quietly if your DMs are closed).
 
 ### 💰 Economy
 
@@ -225,7 +225,7 @@ New members start with **100 coins**.
 | `/say message [channel]` | `!say [#channel] <message>` | Manage Messages | Post a message as the bot. Type `\n` for a new line in `/say`. |
 
 **Moderation details**
-- **Mod log:** every warn, timeout, kick, ban, unban, and clear is posted to **#kaleia-modlog**. Kaleia creates it the first time it's needed, hidden from everyone. **Add your mod role to that channel** so staff can see it.
+- **Mod log:** every warn, timeout, kick, ban, unban, and clear is posted to **#kaleia-modlog**, along with DM support tickets. Kaleia creates it the first time it's needed, hidden from everyone. **Add your mod role to that channel** so staff can see it.
 - **Automatic timeouts:** every 3rd warning times the member out for 1 hour (`WARN_AUTO_TIMEOUT_EVERY`, `WARN_AUTO_TIMEOUT_MS`; set the first to `0` to turn it off).
 - **Role checks:** mods can't act on themselves, the server owner, Kaleia, or anyone whose highest role is the same as or above their own. Kaleia's role also has to be above the target's.
 - **DM notices:** warned, timed-out, kicked, and banned members get a DM with the reason. The mod is told if their DMs are closed.
@@ -235,7 +235,7 @@ New members start with **100 coins**.
 
 ### 🎫 DMs & support tickets
 
-- **DM the bot a plain message** (no `!`) and it's forwarded to `#kaleia-support` as a ticket (created automatically if missing). Staff reply with `/reply` or `!reply <userId> <message>`.
+- **DM the bot a plain message** (no `!`) and it's forwarded as a ticket to the private **#kaleia-modlog** channel (created automatically if missing). Staff reply with `/reply` or `!reply <userId> <message>`.
 - In DMs, `!rank` and `!balance` show your stats privately. Any other `!` command gets a short help message instead of becoming a ticket.
 - Slash commands that work in DMs: `/ask`, `/forget`, `/rank`, `/balance`, `/weather`, `/help`, `/remind`, `/reminders`, `/cancelreminder`.
 - New members receive a **welcome DM** explaining how to use the bot (skipped quietly if their DMs are closed).
@@ -294,7 +294,7 @@ Never commit this file. It belongs in `.gitignore`.
 - Manage Messages (`/clear`)
 - Kick Members, Ban Members, Moderate Members (moderation commands)
 - Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads)
-- Manage Channels (only needed so the bot can create `#kaleia-support` and `#kaleia-modlog`; skip it by creating those channels yourself)
+- Manage Channels (only needed so the bot can create `#kaleia-modlog`; skip it by creating that channel yourself)
 
 Giving the bot **Administrator** covers all of these.
 
