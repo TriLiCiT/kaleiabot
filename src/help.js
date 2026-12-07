@@ -1,60 +1,71 @@
 // The /help and !help embed
+const { ANSWERS_CHANNEL_NAME, ANSWER_THREAD_IDLE_CLOSE_MINUTES } = require('./answers');
 const { BIRTHDAY_COINS } = require('./birthdays');
+const { formatDuration } = require('./utils');
 
-// Builds the !about / !help / /help embed
+// Builds the !about / !help / /help embed.
+// Discord limits: 25 fields, 1024 characters per field, 6000 characters for the whole embed.
 function buildAboutEmbed(user) {
+    const idleClose = ANSWER_THREAD_IDLE_CLOSE_MINUTES > 0
+        ? ` Quiet threads close on their own after **${formatDuration(ANSWER_THREAD_IDLE_CLOSE_MINUTES * 60 * 1000)}**.`
+        : '';
+
     return {
         color: 0x3498db,
         title: '🤖 About Kaleia',
-        description: `Hello ${user}! **Kaleia** is a multi-purpose Discord bot designed with love to enhance your server experience with Gemini, weather updates, DM support, server economy, interactive mini-games, and moderation tools. Built with love by TriLiCiT!\n\n✨ **Tip:** Almost every command also works as a slash command. Just type \`/\` to see them all!`,
+        description: `Hello ${user}! **Kaleia** is a multi-purpose bot built with love by TriLiCiT: Gemini AI, question threads, an economy with mini-games, reminders, birthdays, suggestions, role pickers, DM support, and moderation.\n\n✨ **Tip:** Almost every command works as a slash command too. Type \`/\` to see them all!`,
         fields: [
             {
-                name: '🎮 Interactive Mini-Games',
-                value: '• `!blackjack <bet>` - Blackjack with Hit / Stand / Double Down buttons\n• `/trivia [topic] [difficulty]` or `!trivia [topic] [easy|medium|hard]` - Fresh AI-written questions. Think you\'re a know-it-all?\n• `!guess` - Guess the number fool!\n• `!cf <bet> <heads|tails>` - Bet on a coin flip\n• `!slots <amount>` - Be a fool & play SLOTS! (2 of a kind = bet back, 3 = 10x)'
-            },
-            {
-                name: '🎫 DM & Support System',
-                value: '• **DM the bot** to open a private support ticket with TriLiCiT. Keep DMing to add to it, and send `!close` when you\'re done.\n• Staff answer with `/reply` in the ticket\'s thread, usually within 24 hours.'
-            },
-            {
-                name: '🎵 Leveling & XP',
-                value: '• `!rank [@user]` - Check level & XP\n• `!leaderboard` - View top server chatters'
-            },
-            {
-                name: '💰 Virtual Economy',
-                value: '• `!daily` - Claim daily coins (build a streak for bigger rewards!)\n• `/work` (hourly) | `/weekly` - More ways to earn\n• `/gift @user <amount> [message]` - Send coins with a note\n• `!balance [@user]` - Check coins\n• `!pay @user <amount>` - Transfer coins\n• `!shop` - View server shop'
-            },
-            {
                 name: '🤖 Gemini AI',
-                value: '• `/ask`, `!ask <question>`, or `@Kaleia <question>` - Chat with Kaleia, powered by Gemini 3.8 Flash!\n• 🧵 Each question gets its own thread in **#kaleia-answers**. Keep chatting there and she\'ll keep answering, no @mention needed. Press **✅ Done** or use `/done` to close it (it also closes itself after 1 quiet hour).\n• **Attach an image** to your question and Kaleia will look at it.\n• `/ask search:True` or `!search <question>` - Adds live Google Search for up-to-date answers.\n• Kaleia remembers your recent conversation in each channel. Use `/forget` to start fresh.'
+                value: '• `/ask`, `!ask <question>`, or `@Kaleia <question>` - Ask Kaleia anything (powered by Gemini)\n• **Attach an image** and she\'ll look at it\n• `/ask search:True` or `!search <question>` - Live Google Search for up-to-date answers\n• `/forget` - Wipe her memory of your conversation and start fresh'
             },
             {
-                name: '⏰ Reminders & Summaries',
-                value: '• `/remind <time> <message>` or `!remind 30m <message>` - Set a reminder (times like `30m`, `2h`, `1d`, `1h30m`). Add `private:True` to get it by DM.\n• `/reminders` | `/cancelreminder <number>` - Manage your reminders\n• `/summarize [messages]` or `!summarize` - Get a recap of the recent chat in a channel'
-            },
-            {
-                name: '🎂 Birthdays',
-                value: `• \`/birthday set\` - Save your birthday for a shout-out and **${BIRTHDAY_COINS} coins** on the day\n• \`/birthday view [user]\` | \`/birthday upcoming\` | \`/birthday remove\``
+                name: '🧵 Question Threads',
+                value: `• Every question gets its **own thread** in **#${ANSWERS_CHANNEL_NAME}**, with a 🧵 link left where you asked\n• Keep chatting in the thread and she keeps answering, **no @mention needed**\n• Done? Press **✅ Done, close thread** or use \`/done\` / \`!done\` to lock and archive it.${idleClose}`
             },
             {
                 name: '🖱️ Right-Click Ask Kaleia',
                 value: '• Right-click (or long-press) any message → **Apps** → **Explain this**, **Fact-check this**, **Translate to English**, or **Ask Kaleia about this**. Only you see the answer.'
             },
             {
-                name: '🧵 Threads',
-                value: '• `/thread create <name>` or `!thread <name>` - Start a thread (add `private:True` for an invite-only one)\n• `/thread edit` - Rename, set slowmode, or change auto-archive\n• `/thread archive` | `/thread lock` | `/thread unlock`\n• `/thread join` | `/thread leave` | `/thread add <user>`'
+                name: '🎮 Mini-Games',
+                value: '• `!blackjack <bet>` - Hit / Stand / Double Down buttons\n• `/trivia [topic] [difficulty]` - Fresh AI-written questions on any topic\n• `!slots <bet>` - 2 of a kind = bet back, 3 = 10x\n• `!cf <bet> <heads|tails>` - Coin flip (or `/coinflip` for a free flip)\n• `!guess` - Guess the number (1-100) in 6 tries\n• `!rps <rock|paper|scissors>` - Rock paper scissors'
             },
             {
-                name: '🎭 Fun & Utilities',
-                value: '• `!8ball <question>` | `!roll` | `!avatar` | `!poll` | `!rps`\n• `/suggest <idea>` - Share an idea, everyone votes with buttons'
+                name: '💰 Economy',
+                value: '• `/daily` - Daily coins, with a streak bonus for coming back\n• `/work` (hourly) | `/weekly` - More ways to earn\n• `/balance [user]` | `/pay @user <amount>`\n• `/gift @user <amount> [message]` - Send coins with a note\n• `/shop` - View the server shop'
             },
             {
-                name: '📊 Server Info & Weather',
-                value: '• `!serverinfo` | `!userinfo` | `!weather [city]`'
+                name: '🎵 Leveling',
+                value: '• Chat to earn XP. Level-ups pay **50 coins** and arrive by DM\n• `/rank [user]` - Level, XP, coins, and streak\n• `/leaderboard` - Top 10 chatters'
             },
             {
-                name: '🛡️ Moderation',
-                value: '• `/warn` | `/warnings` | `/clearwarnings` - Warnings (every 3rd = auto 1h timeout)\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban`\n• `/clear <1-99>` | `/say [#channel] <message>`\n• Every action is logged in #kaleia-modlog. Most also work with `!`.\n• `/ticket close` | `/ticket list` | `/ticket block` - Manage support tickets (or use the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider` - Review suggestions\n• `/roles create` | `/roles add` | `/roles remove` - Button role pickers'
+                name: '⏰ Reminders & Summaries',
+                value: '• `/remind <time> <message>` - Times like `30m`, `2h`, `1d`, `1h30m`. Add `private:True` to get it by DM\n• `/reminders` | `/cancelreminder <number>` - Manage them\n• `/summarize [messages]` - Recap the recent chat in a channel'
+            },
+            {
+                name: '🎂 Birthdays',
+                value: `• \`/birthday set\` - Get a shout-out and **${BIRTHDAY_COINS} coins** on your day\n• \`/birthday view [user]\` | \`/birthday upcoming\` | \`/birthday remove\``
+            },
+            {
+                name: '💡 Suggestions',
+                value: '• `/suggest <idea>` or `!suggest <idea>` - Posts your idea to **#suggestions** with 👍 / 👎 vote buttons and a discussion thread\n• You get a DM when staff approve, deny, or consider it'
+            },
+            {
+                name: '🎭 Roles & Threads',
+                value: '• **Role pickers:** click a role button to add it, click again to remove it\n• `/thread create <name>` or `!thread <name>` - Start a thread (`private:True` for invite-only)\n• `/thread edit` | `archive` | `lock` | `unlock` | `join` | `leave` | `add`'
+            },
+            {
+                name: '🎉 Fun & Info',
+                value: '• `/8ball` | `/roll [sides]` | `/avatar [user]` | `/poll <question>`\n• `/weather [city or zip]` - Weather and local time\n• `/serverinfo` | `/userinfo [user]`'
+            },
+            {
+                name: '🎫 DM Support',
+                value: '• **DM Kaleia** a normal message to open a private support ticket. Staff get pinged and reply right in your DMs\n• Keep DMing to add to it (attachments work too), and send `!close` when you\'re done. You\'ll get a copy of the conversation\n• In DMs, `!rank` and `!balance` show your stats privately'
+            },
+            {
+                name: '🛡️ Staff & Moderation',
+                value: '• `/warn` | `/warnings` | `/clearwarnings` - Every 3rd warning = 1h timeout\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban` | `/clear <1-99>` | `/say`\n• `/reply` | `/ticket close|list|block|unblock` - Support tickets (or the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider` - Review suggestions\n• `/roles create|add|remove` - Build role pickers\n• Everything is logged in **#kaleia-modlog**'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }

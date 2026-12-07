@@ -317,6 +317,7 @@ client.on('threadDelete', (thread) => {
 
 module.exports = {
     ANSWER_CLOSE_BUTTON_PREFIX,
+    ANSWER_THREAD_IDLE_CLOSE_MINUTES,
     ANSWERS_CHANNEL_NAME,
     closeFromCommand,
     handleAnswerCloseButton,
