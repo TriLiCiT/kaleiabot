@@ -55,7 +55,7 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
 | 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
-| 👋 **Welcome DM** | New members get a private welcome message with a quick guide. |
+| 👋 **Welcome** | New members get a private welcome DM with a quick guide. If their DMs are closed, Kaleia welcomes them in **#welcome** instead. |
 
 ---
 
@@ -321,7 +321,7 @@ const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
 **Other DM features**
 - In DMs, `!rank` shows your full rank card privately (level, XP, coins, and daily streak), `!balance` shows your coins, and `!close` closes your ticket. Any other `!` command gets a short help message instead of becoming a ticket.
 - Slash commands that work in DMs: `/ask`, `/forget`, `/rank`, `/balance`, `/weather`, `/help`, `/remind`, `/reminders`, `/cancelreminder`.
-- New members receive a **welcome DM** explaining how to use the bot (skipped quietly if their DMs are closed).
+- New members receive a **welcome DM** explaining how to use the bot. If their DMs are closed, the welcome is posted in **#welcome** with a ping instead (or the server's system channel if there's no #welcome). Bots and apps that join are skipped.
 
 ---
 
@@ -371,7 +371,7 @@ Never commit this file. It belongs in `.gitignore`.
 **Bot tab → Privileged Gateway Intents.** Turn on:
 
 - ✅ **Message Content Intent** (reads commands, `!ask`, and summaries)
-- ✅ **Server Members Intent** (welcome DMs)
+- ✅ **Server Members Intent** (welcome messages)
 - ✅ **Presence Intent** (the code requests it; Discord rejects the connection with "Used disallowed intents" if it's off)
 
 **Invite the bot** with the `bot` and `applications.commands` scopes and these permissions:
@@ -447,6 +447,7 @@ Settings are constants at the top of each feature's file in `src/`:
 | `SUGGESTION_COOLDOWN_MS` / `SUGGESTION_MIN_LENGTH` / `SUGGESTION_MAX_LENGTH` | `suggestions.js` | 5 min / 10 / 1000 | Suggestion limits. |
 | `SUGGESTION_THREADS` | `suggestions.js` | `true` | Open a discussion thread on every suggestion. |
 | `MAX_ROLE_BUTTONS` / `DANGEROUS_PERMISSIONS` | `roles.js` | 25 / staff permissions | Role-picker size limit, and which permissions block a role from being a button role. |
+| `WELCOME_CHANNEL_NAME` | `welcome.js` | `welcome` | Where new members are welcomed when their DMs are closed (falls back to the system channel). |
 | `BIRTHDAY_CHANNEL_NAME` | `birthdays.js` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
 | `BIRTHDAY_TIMEZONE` / `BIRTHDAY_ANNOUNCE_HOUR` | `birthdays.js` | `America/Chicago` / `9` | When birthdays are announced. |
 | `BIRTHDAY_COINS` | `birthdays.js` | `500` | Birthday bonus, paid once per year. |
@@ -462,7 +463,7 @@ Settings are constants at the top of each feature's file in `src/`:
 `index.js` only starts the bot. Each feature lives in its own file under `src/`:
 
 ```text
-index.js                 startup: loads .env, error handlers, ready event, welcome DM, login
+index.js                 startup: loads .env, error handlers, ready event, login
 src/
 ├── client.js            the Discord client (intents, safe default mentions), shared by every file
 ├── storage.js           data folder, safe JSON read/write, userData (XP, levels, coins)
@@ -482,6 +483,7 @@ src/
 ├── roles.js             button role pickers
 ├── weather.js           weather from wttr.in
 ├── help.js              the /help embed
+├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
 └── commands/
     ├── definitions.js   every slash command and right-click action Discord shows
