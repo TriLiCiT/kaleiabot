@@ -15,7 +15,8 @@ const { EPHEMERAL, formatDuration, splitMessage } = require('./utils');
 // without needing an @mention. Set ASK_IN_THREADS to false to go back to answering in the same channel.
 const ASK_IN_THREADS = true;
 const ANSWERS_CHANNEL_NAME = 'kaleia-answers'; // created automatically if missing (members chat in the threads, not the channel)
-const ANSWER_THREAD_ARCHIVE_MINUTES = 720;    // threads auto-archive after 12 idle hours (sending a message reopens them)
+const ANSWER_THREAD_ARCHIVE_MINUTES = 1440;   // Discord hides idle threads after this. MUST be 60, 1440, 4320, or 10080 (Discord rejects anything else).
+                                               // The idle timer below normally closes threads well before this kicks in.
 const ANSWER_CLOSE_BUTTON_PREFIX = 'answers:close:'; // the ✅ Done button under Kaleia's first answer
 
 // ⏰ Idle timer: a question thread with no messages from people for this long is closed (locked + archived) automatically.
@@ -47,7 +48,7 @@ async function getAnswersChannel(guild) {
         const creating = guild.channels.create({
             name: ANSWERS_CHANNEL_NAME,
             type: ChannelType.GuildText,
-            topic: 'Anytime you ask Kaleia a question, she opens a thread to answer it. If you want to continue with the conversation, just reply in the thread & she will keep answering here. Threads auto-close after 12 hours of no activity (you can also press the ✅ Done button to close it sooner).',
+            topic: `Anytime you ask Kaleia a question, she opens a thread to answer it. If you want to continue with the conversation, just reply in the thread & she will keep answering here. Threads auto-close after ${formatDuration(ANSWER_THREAD_IDLE_CLOSE_MINUTES * 60 * 1000)} of no activity (you can also press the ✅ Done button to close it sooner).`,
             permissionOverwrites: [
                 { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessagesInThreads], deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.CreatePublicThreads] },
                 { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.SendMessagesInThreads, PermissionFlagsBits.ManageThreads] }
@@ -75,6 +76,11 @@ function threadNameFor(question, member) {
     return `❓ ${oneLine.length > 95 ? `${oneLine.slice(0, 94)}…` : oneLine}`;
 }
 
+// Discord only accepts these auto-archive times (in minutes). Any other number makes thread creation fail,
+// so round the setting up to the nearest allowed value just in case.
+const DISCORD_ARCHIVE_CHOICES = [60, 1440, 4320, 10080];
+const archiveMinutes = DISCORD_ARCHIVE_CHOICES.find(m => m >= ANSWER_THREAD_ARCHIVE_MINUTES) || 10080;
+
 // Posts the question in #kaleia-answers and opens a thread on it. Returns { thread } or { error }.
 async function openAnswerThread(member, sourceChannel, question, imageCount = 0) {
     const channel = await getAnswersChannel(member.guild);
@@ -85,16 +91,17 @@ async function openAnswerThread(member, sourceChannel, question, imageCount = 0)
         return { error: `I need **Send Messages**, **Create Public Threads**, and **Send Messages in Threads** in <#${channel.id}>.` };
     }
 
+    let starter = null;
     try {
         const where = sourceChannel && sourceChannel.id !== channel.id ? ` in <#${sourceChannel.id}>` : '';
         const imageNote = imageCount ? `\n-# 📷 with ${imageCount} image${imageCount > 1 ? 's' : ''}` : '';
-        const starter = await channel.send({
+        starter = await channel.send({
             content: `❓ **${member.displayName}** asked${where}:\n>>> ${(question || '*(just an image)*').slice(0, 1800)}${imageNote}`,
             allowedMentions: { parse: [] }
         });
         const thread = await starter.startThread({
             name: threadNameFor(question, member),
-            autoArchiveDuration: ANSWER_THREAD_ARCHIVE_MINUTES,
+            autoArchiveDuration: archiveMinutes,
             reason: `Question from ${member.user.tag}`
         });
 
@@ -105,6 +112,8 @@ async function openAnswerThread(member, sourceChannel, question, imageCount = 0)
         return { thread };
     } catch (err) {
         console.error('Answer thread create error:', err);
+        // Don't leave a lonely question in the channel with no thread under it
+        if (starter && !starter.hasThread) await starter.delete().catch(() => {});
         return { error: `I couldn't open a thread in <#${channel.id}>. Check my permissions there.` };
     }
 }
@@ -317,6 +326,7 @@ client.on('threadDelete', (thread) => {
 
 module.exports = {
     ANSWER_CLOSE_BUTTON_PREFIX,
+    ANSWER_THREAD_IDLE_CLOSE_MINUTES,
     ANSWERS_CHANNEL_NAME,
     closeFromCommand,
     handleAnswerCloseButton,
