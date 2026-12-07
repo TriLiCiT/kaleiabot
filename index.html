@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaleia: Your All-in-One Discord Bot</title>
+<meta name="description" content="Kaleia is a multi-purpose Discord bot with Gemini AI, question threads, an economy with mini-games, reminders, birthdays, suggestions, role pickers, DM support tickets, and moderation.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+<style>
+/* ================= SETTINGS YOU CAN CHANGE =================
+   Put your bot's invite link in INVITE_URL near the bottom of this file
+   (the <script> section) to show an "Add to Discord" button. */
+:root{
+  --bg:#0d0f1a; --bg2:#141729; --card:#1a1e35; --card2:#20254a; --line:#2c3260;
+  --text:#e8eaf6; --muted:#9aa0c3; --brand:#7c8cff; --brand2:#c17cff; --accent:#4fe3c1;
+  --gold:#ffcc4d; --red:#ff6b81; --green:#3ddc84; --blurple:#5865f2;
+  --radius:16px; --shadow:0 10px 30px rgba(0,0,0,.35);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:hidden}
+a{color:var(--brand)}
+code{font-family:var(--mono);font-size:.88em;background:#0b0d18;border:1px solid var(--line);padding:.1em .4em;border-radius:6px;color:#cfd5ff}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+section{padding:72px 0}
+h1,h2,h3{line-height:1.2;margin:0 0 .5em}
+h2{font-size:clamp(1.7rem,3.4vw,2.4rem)}
+.kicker{display:inline-block;font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:.6em}
+.sub{color:var(--muted);max-width:680px}
+.grad{background:linear-gradient(90deg,var(--brand),var(--brand2),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* nav */
+nav{position:sticky;top:0;z-index:50;background:rgba(13,15,26,.82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:18px;height:62px}
+.logo{font-weight:800;font-size:1.2rem;display:flex;align-items:center;gap:.4em;text-decoration:none;color:var(--text)}
+.navlinks{display:flex;gap:4px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{color:var(--muted);text-decoration:none;padding:6px 12px;border-radius:999px;font-size:.92rem;white-space:nowrap}
+.navlinks a:hover,.navlinks a.active{color:var(--text);background:var(--card)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:.5em;padding:12px 20px;border-radius:12px;font-weight:700;text-decoration:none;border:0;cursor:pointer;font-size:1rem;transition:transform .15s,box-shadow .15s,background .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn-primary{background:linear-gradient(135deg,var(--blurple),var(--brand2));color:#fff;box-shadow:0 8px 24px rgba(88,101,242,.4)}
+.btn-ghost{background:var(--card);color:var(--text);border:1px solid var(--line)}
+
+/* hero */
+.hero{position:relative;padding:84px 0 64px;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-40% -10% auto;height:620px;background:radial-gradient(closest-side,rgba(124,140,255,.28),transparent 70%),radial-gradient(closest-side at 80% 40%,rgba(193,124,255,.22),transparent 70%);pointer-events:none}
+.hero .wrap{position:relative;display:grid;grid-template-columns:1.05fr 1fr;gap:44px;align-items:center}
+.hero h1{font-size:clamp(2.3rem,5.4vw,3.8rem);letter-spacing:-.02em}
+.hero p.lead{font-size:1.15rem;color:var(--muted);margin:0 0 1.6em}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.85rem;color:var(--muted)}
+.wave{display:inline-block;animation:wave 2.4s ease-in-out infinite;transform-origin:70% 70%}
+@keyframes wave{0%,60%,100%{transform:rotate(0)}10%,30%{transform:rotate(14deg)}20%{transform:rotate(-8deg)}40%{transform:rotate(-4deg)}50%{transform:rotate(10deg)}}
+
+/* discord mock */
+.discord{background:#313338;border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;border:1px solid #1e1f22;font-size:.95rem;color:#dbdee1}
+.dbar{background:#2b2d31;padding:10px 14px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #1e1f22;color:#f2f3f5;font-weight:600}
+.dbar .hash{color:#80848e;font-size:1.3rem;font-weight:400}
+.dbar .tag{margin-left:auto;font-size:.75rem;font-weight:500;color:#949ba4}
+.dbody{padding:14px 16px;min-height:330px;display:flex;flex-direction:column;gap:12px}
+.msg{display:flex;gap:12px;animation:pop .35s ease both}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.av{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:1.2rem}
+.av.u{background:linear-gradient(135deg,#f6a,#fa6)}
+.av.k{background:linear-gradient(135deg,var(--blurple),var(--brand2))}
+.mname{font-weight:600;color:#f2f3f5}
+.mname .bot{background:var(--blurple);color:#fff;font-size:.62rem;padding:1px 5px;border-radius:4px;margin-left:6px;vertical-align:2px;font-weight:700}
+.mname time{color:#949ba4;font-size:.72rem;font-weight:400;margin-left:6px}
+.mtext{color:#dbdee1;word-break:break-word}
+.mention{background:rgba(88,101,242,.3);color:#c9cdfb;border-radius:3px;padding:0 2px}
+.thread-link{display:inline-flex;align-items:center;gap:6px;background:#2b2d31;border:1px solid #1e1f22;padding:6px 10px;border-radius:8px;margin-top:6px;color:#00a8fc;font-weight:600;cursor:pointer}
+.thread-link:hover{text-decoration:underline}
+.dbutton{display:inline-flex;align-items:center;gap:6px;background:#248046;color:#fff;border:0;border-radius:4px;padding:6px 14px;font-weight:600;margin-top:8px;cursor:pointer;font-size:.88rem}
+.dbutton:hover{background:#1a6334}
+.dbutton[disabled]{opacity:.5;cursor:default}
+.sys{color:#949ba4;font-size:.85rem;font-style:italic;padding-left:50px;animation:pop .35s ease both}
+.typing{display:flex;gap:4px;padding:6px 0}
+.typing i{width:7px;height:7px;border-radius:50%;background:#b5bac1;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,80%,100%{opacity:.3}40%{opacity:1}}
+.dinput{margin:0 14px 14px;background:#383a40;border-radius:8px;padding:10px 14px;color:#6d6f78;font-size:.92rem;display:flex;align-items:center;gap:8px}
+.locked{background:#2b2d31;color:#949ba4;justify-content:center}
+
+/* feature grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:32px}
+.feat{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:var(--radius);padding:22px;transition:transform .2s,border-color .2s;cursor:pointer;position:relative;overflow:hidden}
+.feat:hover{transform:translateY(-4px);border-color:var(--brand)}
+.feat .ico{font-size:1.9rem;margin-bottom:.3em;display:inline-block;transition:transform .3s}
+.feat:hover .ico{transform:scale(1.2) rotate(-6deg)}
+.feat h3{font-size:1.1rem}
+.feat p{color:var(--muted);margin:0;font-size:.95rem}
+.feat .more{font-size:.82rem;color:var(--brand);margin-top:10px;font-weight:600}
+
+/* command explorer */
+.toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:28px 0 18px}
+.search{flex:1 1 280px;position:relative}
+.search input{width:100%;padding:13px 16px 13px 44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:1rem;outline:none}
+.search input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(124,140,255,.2)}
+.search span{position:absolute;left:15px;top:50%;transform:translateY(-50%);opacity:.6}
+.modes{display:flex;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.modes button{background:none;border:0;color:var(--muted);padding:8px 14px;border-radius:9px;cursor:pointer;font-weight:600;font-size:.9rem}
+.modes button.on{background:var(--brand);color:#fff}
+.cats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+.cat{background:var(--card);border:1px solid var(--line);color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer;font-size:.9rem;font-weight:600;transition:all .15s}
+.cat:hover{color:var(--text)}
+.cat.on{background:linear-gradient(135deg,var(--blurple),var(--brand2));color:#fff;border-color:transparent}
+.cat small{opacity:.7;margin-left:4px}
+.cmds{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.cmd{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;transition:border-color .15s,transform .15s;animation:pop .3s ease both}
+.cmd:hover{border-color:var(--brand)}
+.cmd-top{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
+.cmd-name{font-family:var(--mono);font-weight:700;color:#fff;font-size:.98rem;cursor:pointer;word-break:break-word}
+.cmd-name:hover{color:var(--accent)}
+.badge{font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap;flex:none}
+.b-staff{background:rgba(255,107,129,.15);color:var(--red);border:1px solid rgba(255,107,129,.35)}
+.b-dm{background:rgba(79,227,193,.12);color:var(--accent);border:1px solid rgba(79,227,193,.3)}
+.cmd p{margin:8px 0 0;color:var(--muted);font-size:.93rem}
+.alts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.alts code{cursor:pointer}
+.alts code:hover{border-color:var(--accent)}
+.empty{text-align:center;color:var(--muted);padding:40px;border:1px dashed var(--line);border-radius:14px;display:none}
+.legend{color:var(--muted);font-size:.85rem;margin-top:16px}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,120px);background:var(--green);color:#06210f;font-weight:700;padding:10px 18px;border-radius:999px;box-shadow:var(--shadow);transition:transform .25s,opacity .25s;z-index:99;opacity:0;visibility:hidden}
+.toast.show{transform:translate(-50%,0);opacity:1;visibility:visible}
+
+/* thread demo section */
+.split{display:grid;grid-template-columns:1fr 1.1fr;gap:40px;align-items:center}
+.steps{list-style:none;padding:0;margin:24px 0 0;counter-reset:s}
+.steps li{position:relative;padding:10px 0 10px 52px;color:var(--muted)}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:8px;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--card2);color:var(--text);font-weight:800;border:1px solid var(--line);transition:all .3s}
+.steps li.on{color:var(--text)}
+.steps li.on::before{background:linear-gradient(135deg,var(--blurple),var(--brand2));border-color:transparent}
+.steps b{color:var(--text)}
+.qpick{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.qpick button{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer;font-size:.88rem}
+.qpick button:hover{border-color:var(--brand)}
+
+/* streak calc */
+.calc{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:20px;padding:28px;margin-top:30px;display:grid;grid-template-columns:1fr 1fr;gap:30px;align-items:center}
+.calc input[type=range]{width:100%;accent-color:var(--brand2);height:6px}
+.daybig{font-size:3.2rem;font-weight:800;line-height:1}
+.reward{font-size:2.6rem;font-weight:800;color:var(--gold)}
+.breakdown{color:var(--muted);font-size:.92rem;margin-top:8px}
+.week{display:flex;gap:6px;margin-top:18px}
+.week div{flex:1;height:44px;border-radius:8px;background:var(--card2);display:grid;place-items:center;font-size:.8rem;color:var(--muted);border:1px solid var(--line);transition:all .2s}
+.week div.done{background:rgba(255,204,77,.15);color:var(--gold);border-color:rgba(255,204,77,.4)}
+.week div.today{background:var(--gold);color:#2a1f00;font-weight:800;transform:scale(1.08)}
+.mini{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px}
+.mini div{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+.mini b{display:block;font-size:1.3rem;color:var(--gold)}
+.mini span{font-size:.8rem;color:var(--muted)}
+
+/* games */
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;margin-top:28px}
+.game{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:center}
+.game .e{font-size:2.2rem}
+.game h3{margin:.3em 0 .2em;font-size:1.05rem}
+.game p{color:var(--muted);font-size:.88rem;margin:0}
+.slot{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:center}
+.reels{display:flex;gap:10px}
+.reel{width:76px;height:86px;border-radius:14px;background:#0b0d18;border:2px solid var(--line);display:grid;place-items:center;font-size:2.6rem}
+.reel.spin{animation:shake .1s linear infinite}
+@keyframes shake{0%{transform:translateY(-2px)}50%{transform:translateY(2px)}100%{transform:translateY(-2px)}}
+.slotmsg{min-width:220px;font-weight:700}
+.coins{color:var(--gold)}
+
+/* faq + dev */
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 20px;margin-bottom:10px}
+details[open]{border-color:var(--brand)}
+summary{cursor:pointer;padding:14px 0;font-weight:700;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:1.3rem;color:var(--brand);transition:transform .2s}
+details[open] summary::after{transform:rotate(45deg)}
+details p,details ul{color:var(--muted);margin:0 0 16px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:26px 0 0}
+.tab{background:var(--card);border:1px solid var(--line);color:var(--muted);padding:9px 16px;border-radius:10px 10px 0 0;cursor:pointer;font-weight:700;font-size:.92rem;border-bottom:0}
+.tab.on{background:var(--card2);color:var(--text)}
+.panel{display:none;background:var(--card2);border:1px solid var(--line);border-radius:0 14px 14px 14px;padding:24px}
+.panel.on{display:block}
+.panel h3{font-size:1.05rem;margin-top:1.2em}
+.panel h3:first-child{margin-top:0}
+.panel ul{color:var(--muted);padding-left:1.2em}
+.panel li{margin:.25em 0}
+pre{background:#0b0d18;border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;position:relative;margin:10px 0 16px}
+pre code{background:none;border:0;padding:0;color:#cfd5ff}
+.copy{position:absolute;top:8px;right:8px;background:var(--card);border:1px solid var(--line);color:var(--muted);border-radius:8px;font-size:.75rem;padding:4px 9px;cursor:pointer}
+.copy:hover{color:var(--text)}
+.cfg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.cfg div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:.9rem}
+.cfg code{display:inline-block;margin-bottom:4px}
+.cfg span{display:block;color:var(--muted)}
+.note{background:rgba(255,204,77,.08);border:1px solid rgba(255,204,77,.3);border-radius:12px;padding:12px 16px;color:#ffe3a0;font-size:.92rem}
+
+footer{border-top:1px solid var(--line);padding:36px 0;color:var(--muted);text-align:center;font-size:.92rem}
+.totop{position:fixed;right:20px;bottom:20px;width:46px;height:46px;border-radius:50%;background:var(--brand);color:#fff;border:0;font-size:1.2rem;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s;box-shadow:var(--shadow);z-index:60}
+.totop.show{opacity:1;pointer-events:auto}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s,transform .6s}
+.reveal.in{opacity:1;transform:none}
+
+@media (max-width:860px){
+  .hero .wrap,.split,.calc{grid-template-columns:1fr}
+  .cmds{grid-template-columns:1fr}
+  .logo span.full{display:none}
+  section{padding:56px 0}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}.reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#top">🤖 <span>Kaleia</span></a>
+    <div class="navlinks">
+      <a href="#features">Features</a>
+      <a href="#threads">Question Threads</a>
+      <a href="#commands">Commands</a>
+      <a href="#economy">Economy</a>
+      <a href="#games">Games</a>
+      <a href="#support">Support</a>
+      <a href="#faq">FAQ</a>
+      <a href="#developers">Developers</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ================= HERO ================= -->
+<header class="hero" id="top">
+  <div class="wrap">
+    <div>
+      <span class="kicker">Multi-purpose Discord bot</span>
+      <h1>Say hi to <span class="grad">Kaleia</span> <span class="wave">👋</span></h1>
+      <p class="lead">AI answers with live Google Search, a coin economy with mini-games, reminders, birthdays, suggestions, role pickers, private support tickets, and a full moderation toolkit, all in one friendly bot.</p>
+      <div class="cta">
+        <a class="btn btn-primary" id="inviteBtn" href="#" target="_blank" rel="noopener" style="display:none">➕ Add to Discord</a>
+        <a class="btn btn-primary" href="#commands" id="browseBtn">🔎 Browse commands</a>
+        <a class="btn btn-ghost" href="#threads">🧵 See it in action</a>
+      </div>
+      <div class="chips">
+        <span class="chip">🧠 Gemini AI</span><span class="chip">🔎 Live search</span><span class="chip">🖼️ Image input</span>
+        <span class="chip">💰 Economy</span><span class="chip">🎮 6 games</span><span class="chip">🎫 DM tickets</span><span class="chip">🛡️ Moderation</span>
+      </div>
+    </div>
+    <div class="discord" aria-label="Animated example of Kaleia answering a question">
+      <div class="dbar"><span class="hash">#</span>general<span class="tag">live demo</span></div>
+      <div class="dbody" id="heroChat"></div>
+      <div class="dinput">Message #general</div>
+    </div>
+  </div>
+</header>
+
+<!-- ================= FEATURES ================= -->
+<section id="features">
+  <div class="wrap reveal">
+    <span class="kicker">What she does</span>
+    <h2>Everything your server needs</h2>
+    <p class="sub">Click any card to jump straight to its commands.</p>
+    <div class="grid" id="featGrid"></div>
+  </div>
+</section>
+
+<!-- ================= THREAD DEMO ================= -->
+<section id="threads" style="background:var(--bg2)">
+  <div class="wrap split reveal">
+    <div>
+      <span class="kicker">Question Threads</span>
+      <h2>Every question gets its own thread</h2>
+      <p class="sub">Channels stay clean, and every conversation stays organized. Pick a question below to watch the full flow, then press <b>✅ Done</b> to close it.</p>
+      <ol class="steps" id="steps">
+        <li><b>Ask</b> with <code>/ask</code>, <code>!ask</code>, or an <code>@Kaleia</code> mention in any channel</li>
+        <li>Kaleia opens a thread in <b>#kaleia-answers</b> and leaves a 🧵 link where you asked</li>
+        <li>She <b>pings you with the answer</b> inside the thread</li>
+        <li>Keep chatting, <b>no @mention needed</b>, and she keeps answering</li>
+        <li>Press <b>✅ Done</b> or use <code>/done</code> to lock and archive it. Quiet threads close on their own after <b>2 hours</b>.</li>
+      </ol>
+      <div class="qpick" id="qpick"></div>
+    </div>
+    <div class="discord">
+      <div class="dbar" id="demoBar"><span class="hash">#</span><span id="demoChan">general</span><span class="tag" id="demoTag">pick a question 👈</span></div>
+      <div class="dbody" id="demoChat"><div class="sys" style="padding-left:0">Choose a question on the left to start the demo.</div></div>
+      <div class="dinput" id="demoInput">Message #general</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= COMMANDS ================= -->
+<section id="commands">
+  <div class="wrap">
+    <span class="kicker">Command explorer</span>
+    <h2>Every command, searchable</h2>
+    <p class="sub">Almost everything works as a <b>slash command</b> or a classic <b>! command</b>. Search, filter by category, and click any command to copy it.</p>
+    <div class="toolbar">
+      <label class="search"><span>🔎</span><input id="q" type="search" placeholder="Search commands… try “coins”, “thread”, or “ban”" autocomplete="off"></label>
+      <div class="modes" role="group" aria-label="Show slash or prefix commands first">
+        <button class="on" data-mode="slash">/ slash</button>
+        <button data-mode="prefix">! prefix</button>
+      </div>
+    </div>
+    <div class="cats" id="cats"></div>
+    <div class="cmds" id="cmds"></div>
+    <div class="empty" id="empty">🤔 No commands match that. Try a different word!</div>
+    <p class="legend"><code>&lt;angle brackets&gt;</code> = required • <code>[square brackets]</code> = optional • <span class="badge b-staff">STAFF</span> needs staff permissions • <span class="badge b-dm">DM OK</span> also works in DMs with Kaleia</p>
+  </div>
+</section>
+
+<!-- ================= ECONOMY ================= -->
+<section id="economy" style="background:var(--bg2)">
+  <div class="wrap reveal">
+    <span class="kicker">Economy & leveling</span>
+    <h2>Chat, earn, and climb 📈</h2>
+    <p class="sub">Every message can earn <b>15-30 XP</b> (once a minute). Level up at <b>level × 100 XP</b> for <b>50 bonus coins</b>, delivered privately by DM. New members start with <b>100 coins</b>.</p>
+    <div class="calc">
+      <div>
+        <div class="kicker" style="color:var(--gold)">🔥 Daily streak calculator</div>
+        <div style="display:flex;align-items:baseline;gap:12px"><span class="daybig" id="dayNum">1</span><span style="color:var(--muted)">day streak</span></div>
+        <input type="range" min="1" max="30" value="1" id="dayRange" aria-label="Streak day">
+        <div class="week" id="week"></div>
+        <p class="breakdown">Claim <code>/daily</code> every 24 hours. Come back within <b>48 hours</b> to keep the streak alive.</p>
+      </div>
+      <div>
+        <div style="color:var(--muted)">Today's <code>/daily</code> reward</div>
+        <div class="reward"><span id="reward">100</span> 🪙</div>
+        <div class="breakdown" id="breakdown">100 base</div>
+        <div class="mini">
+          <div><b>50-150</b><span><code>/work</code> every hour</span></div>
+          <div><b>750</b><span><code>/weekly</code> bonus</span></div>
+          <div><b>500</b><span>🎂 birthday gift</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= GAMES ================= -->
+<section id="games">
+  <div class="wrap reveal">
+    <span class="kicker">Mini-games</span>
+    <h2>Bet your coins, test your luck 🎲</h2>
+    <p class="sub">Six games, all playable with slash or ! commands. Try a practice spin below. It's just for fun, so no coins are on the line.</p>
+    <div class="slot">
+      <div class="reels"><div class="reel" id="r0">🍒</div><div class="reel" id="r1">🍋</div><div class="reel" id="r2">⭐</div></div>
+      <div>
+        <div class="slotmsg" id="slotMsg">Pull the lever! 🎰</div>
+        <button class="btn btn-primary" id="spinBtn" style="margin-top:10px">🎰 Practice spin</button>
+        <div class="breakdown">2 of a kind = bet back • 3 of a kind = <b class="coins">10×</b></div>
+      </div>
+    </div>
+    <div class="games" id="games-grid"></div>
+  </div>
+</section>
+
+<!-- ================= SUPPORT ================= -->
+<section id="support" style="background:var(--bg2)">
+  <div class="wrap split reveal">
+    <div>
+      <span class="kicker">Private DM support</span>
+      <h2>Need help? Just DM Kaleia 📩</h2>
+      <p class="sub">No commands needed. Send a normal message and a private ticket opens for the staff team.</p>
+      <ol class="steps on-all">
+        <li class="on">Your DM opens a <b>private ticket</b>, and staff get notified</li>
+        <li class="on">Keep DMing to add to it. <b>Screenshots and files</b> come through too ✅</li>
+        <li class="on">Staff <b>claim</b> your ticket and reply straight to your DMs</li>
+        <li class="on">Send <code>!close</code> when you're done, and you get a <b>copy of the conversation</b></li>
+      </ol>
+    </div>
+    <div class="discord">
+      <div class="dbar"><span style="font-size:1.1rem">💬</span> Kaleia <span class="tag">Direct Message</span></div>
+      <div class="dbody" style="min-height:0">
+        <div class="msg"><div class="av u">😀</div><div><div class="mname">You <time>Today at 4:20 PM</time></div><div class="mtext">Hey, I can't see the #events channel. Can someone help?</div></div></div>
+        <div class="sys">✅ Kaleia reacted. Your message reached the staff team.</div>
+        <div class="msg"><div class="av k">🤖</div><div><div class="mname">Kaleia<span class="bot">APP</span> <time>Today at 4:24 PM</time></div><div class="mtext">📬 <b>Staff reply:</b> Fixed! You should see #events now. Let us know if anything else comes up 💙</div></div></div>
+        <div class="msg"><div class="av u">😀</div><div><div class="mname">You <time>Today at 4:25 PM</time></div><div class="mtext">!close</div></div></div>
+        <div class="msg"><div class="av k">🤖</div><div><div class="mname">Kaleia<span class="bot">APP</span> <time>Today at 4:25 PM</time></div><div class="mtext">🔒 Your ticket is closed. Thanks!<br>📄 Here's a copy of our conversation.</div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FAQ ================= -->
+<section id="faq">
+  <div class="wrap reveal">
+    <span class="kicker">FAQ</span>
+    <h2>Good questions 🤔</h2>
+    <div style="margin-top:24px">
+      <details><summary>Does Kaleia remember what I said?</summary><p>For a little while. She remembers your last 5 exchanges per channel for 30 minutes, which makes follow-up questions work. Inside a question thread, everyone shares one memory, so she follows the whole conversation. Use <code>/forget</code> to wipe it. Memory also resets when the bot restarts.</p></details>
+      <details><summary>Can Kaleia look at images?</summary><p>Yes! Attach up to 3 PNG, JPEG, WEBP or HEIC images (10 MB max each) to a question. Send an image with no text and she'll describe it.</p></details>
+      <details><summary>Who can close a question thread?</summary><p>The person who asked, or staff. Anyone else who presses ✅ Done gets a private "only the asker or staff" message. Threads also close on their own after 2 hours with no messages, with a heads-up 15 minutes before. Any message resets the timer.</p></details>
+      <details><summary>Will Kaleia ever ping @everyone?</summary><p>No. Everything she sends is limited to user pings, so nothing people type can make her ping <code>@everyone</code>, <code>@here</code>, or a role. The only exception is <code>/say</code>, and only for staff who have the Mention Everyone permission themselves.</p></details>
+      <details><summary>Is the shop working?</summary><p><code>/shop</code> shows the items and prices. Buying is coming in a future update.</p></details>
+      <details><summary>What happens to my data?</summary><p>Levels, coins, reminders, birthdays, warnings, tickets, and suggestions are saved so restarts don't lose them. AI questions and <code>/summarize</code> send message text to Google's Gemini API to generate answers, so avoid using them for anything private.</p></details>
+      <details><summary>Why don't I see the slash commands yet?</summary><p>New commands can take a little while to appear the first time. Restarting Discord (Ctrl+R on desktop) usually helps. The <code>!</code> versions work right away.</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DEVELOPERS ================= -->
+<section id="developers" style="background:var(--bg2)">
+  <div class="wrap reveal">
+    <span class="kicker">For developers</span>
+    <h2>Run your own Kaleia 🛠️</h2>
+    <p class="sub">Built with <a href="https://discord.js.org" target="_blank" rel="noopener">discord.js</a> and the <a href="https://ai.google.dev/gemini-api/docs" target="_blank" rel="noopener">Google Gemini API</a>. Open source under the MIT License.</p>
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-tab="setup">🚀 Setup</button>
+      <button class="tab" data-tab="portal">🔐 Discord Portal</button>
+      <button class="tab" data-tab="railway">🚂 Railway</button>
+      <button class="tab" data-tab="config">⚙️ Config</button>
+      <button class="tab" data-tab="data">💾 Data</button>
+    </div>
+    <div class="panel on" id="tab-setup">
+      <h3>Requirements</h3>
+      <ul><li><b>Node.js 22 or newer</b></li><li>A <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord application and bot token</a></li><li>A <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini API key</a></li></ul>
+      <h3>1. Install</h3>
+      <pre><code>npm install</code></pre>
+      <h3>2. Create a <code>.env</code> file</h3>
+      <pre><code>DISCORD_TOKEN=your-discord-bot-token
+GEMINI_API_KEY=your-gemini-api-key</code></pre>
+      <p class="note">🔒 Never commit <code>.env</code> or share it. If a token leaks, reset it right away in the Developer Portal.</p>
+      <h3>3. Run it</h3>
+      <pre><code>node index.js</code></pre>
+      <p style="color:var(--muted)">You should see the bot log in, followed by <code>✅ Registered 51 slash commands.</code></p>
+    </div>
+    <div class="panel" id="tab-portal">
+      <h3>Privileged Gateway Intents (Bot tab)</h3>
+      <ul><li>✅ <b>Message Content Intent</b>: reads <code>!</code> commands, <code>!ask</code>, and summaries</li><li>✅ <b>Server Members Intent</b>: welcome messages</li><li>✅ <b>Presence Intent</b>: requested by the code. Discord rejects the connection with "Used disallowed intents" if it's off</li></ul>
+      <h3>Invite link</h3>
+      <p style="color:var(--muted)">Use both the <code>bot</code> and <code>applications.commands</code> scopes. Without <code>bot</code>, only the commands get added and the bot never joins.</p>
+      <pre><code>https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&amp;scope=bot+applications.commands&amp;permissions=8</code></pre>
+      <p style="color:var(--muted)"><code>permissions=8</code> is Administrator, which covers everything. For a tighter setup, give: View Channels, Send Messages, Read Message History, Embed Links, Add Reactions, Attach Files, Manage Messages, Manage Roles, Manage Channels, Manage Threads, Create Public/Private Threads, Send Messages in Threads, Kick/Ban/Moderate Members, and Mention Everyone.</p>
+    </div>
+    <div class="panel" id="tab-railway">
+      <ul>
+        <li>Create a Railway project from the GitHub repo. It redeploys on every push to the connected branch.</li>
+        <li>Add <code>DISCORD_TOKEN</code> and <code>GEMINI_API_KEY</code> in the service's <b>Variables</b> tab.</li>
+        <li><b>Attach a volume</b> mounted at <code>/data</code> so saved data survives redeploys. Railway sets <code>RAILWAY_VOLUME_MOUNT_PATH</code> automatically.</li>
+        <li>Leave <b>Serverless off</b> (a sleeping bot drops its Discord connection) and the <b>Healthcheck Path empty</b>.</li>
+        <li>Node 22+ is picked automatically from <code>"engines"</code> in <code>package.json</code>.</li>
+      </ul>
+    </div>
+    <div class="panel" id="tab-config">
+      <p style="color:var(--muted);margin-top:0">Settings live as constants at the top of each file in <code>src/</code>.</p>
+      <div class="cfg" id="cfg"></div>
+    </div>
+    <div class="panel" id="tab-data">
+      <p style="color:var(--muted);margin-top:0">Saved as JSON on the Railway volume (or next to <code>index.js</code> locally). Writes go to a temp file first, so a crash can't corrupt them. Keep all of these in <code>.gitignore</code>.</p>
+      <div class="cfg" id="datafiles"></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">💙 Built with love by <b>TriLiCiT</b> • Kaleia is open source under the MIT License • © <span id="yr"></span></div>
+</footer>
+
+<button class="totop" id="totop" aria-label="Back to top">↑</button>
+<div class="toast" id="toast">Copied!</div>
+
+<script>
+/* ================= SETTINGS =================
+   Paste your bot's invite link here to show an "Add to Discord" button:
+   https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&scope=bot+applications.commands&permissions=8 */
+const INVITE_URL = '';
+
+/* ================= DATA ================= */
+const CATS = {
+  ai:      { e:'🧠', n:'Gemini AI' },
+  threads: { e:'🧵', n:'Threads' },
+  econ:    { e:'💰', n:'Economy' },
+  games:   { e:'🎮', n:'Games' },
+  tools:   { e:'⏰', n:'Reminders & Birthdays' },
+  comm:    { e:'💡', n:'Community' },
+  fun:     { e:'🎉', n:'Fun & Info' },
+  support: { e:'🎫', n:'Support' },
+  mod:     { e:'🛡️', n:'Moderation' }
+};
+
+// s = slash form, p = prefix forms, d = description, staff/dm flags
+const COMMANDS = [
+  {c:'ai', s:'/ask <question> [image]', p:['!ask <question>','@Kaleia <question>'], d:'Ask Kaleia anything, with live Google Search built in. Attach up to 3 images and she\'ll look at them.', dm:1},
+  {c:'ai', s:null, p:['!search <question>'], d:'Ask with a live Google Search. Answers list what was searched and link the top sources.'},
+  {c:'ai', s:'/forget', p:['!forget'], d:'Wipes Kaleia\'s memory of your conversation (or the whole question thread) so you can start fresh.', dm:1},
+  {c:'ai', s:'Right-click → Apps → Explain this', p:[], d:'Breaks down any message, including slang, jokes, code, or jargon. Only you see the answer.'},
+  {c:'ai', s:'Right-click → Apps → Fact-check this', p:[], d:'Checks a message\'s claims with Google Search and says what\'s accurate, wrong, or unverifiable.'},
+  {c:'ai', s:'Right-click → Apps → Translate to English', p:[], d:'Translates a message and names the language it was written in.'},
+  {c:'ai', s:'Right-click → Apps → Ask Kaleia about this', p:[], d:'Opens a box where you type any question about a message.'},
+  {c:'threads', s:'/done', p:['!done','✅ Done button'], d:'Inside a question thread: locks and archives it. Only the person who asked (or staff) can close it.'},
+  {c:'threads', s:'/thread create <name> [message] [private]', p:['!thread <name>'], d:'Start a thread in the current channel. private:True makes it invite-only.'},
+  {c:'threads', s:'/thread edit [name] [slowmode] [archive_after]', p:[], d:'Rename a thread or change its settings. Slowmode needs Manage Threads.'},
+  {c:'threads', s:'/thread archive', p:[], d:'Archive a thread you created (or any thread, for staff).'},
+  {c:'threads', s:'/thread lock  •  /thread unlock', p:[], d:'Lock a thread so only staff can post, or reopen it.', staff:1},
+  {c:'threads', s:'/thread join  •  /thread leave', p:[], d:'Add Kaleia to a thread or remove her.'},
+  {c:'threads', s:'/thread add <user>', p:[], d:'Add a member to a thread.'},
+  {c:'econ', s:'/daily', p:['!daily'], d:'Claim coins every 24 hours. Come back within 48 hours to grow your streak for bigger rewards.'},
+  {c:'econ', s:'/work', p:['!work'], d:'Work a quick shift once an hour for 50-150 coins.'},
+  {c:'econ', s:'/weekly', p:['!weekly'], d:'Claim a 750-coin bonus once every 7 days.'},
+  {c:'econ', s:'/balance [user]', p:['!balance','!bal'], d:'Check a coin balance.', dm:1},
+  {c:'econ', s:'/pay <user> <amount>', p:['!pay @user <amount>'], d:'Send coins to another member.'},
+  {c:'econ', s:'/gift <user> <amount> [message]', p:['!gift @user <amount> [message]'], d:'Like pay, but with a note. The recipient gets a DM about it.'},
+  {c:'econ', s:'/rank [user]', p:['!rank','!level'], d:'Level, XP progress, coin balance, and daily streak.', dm:1},
+  {c:'econ', s:'/leaderboard', p:['!leaderboard','!lb'], d:'The top 10 chatters by level and XP.'},
+  {c:'econ', s:'/shop', p:['!shop'], d:'Browse the server shop.'},
+  {c:'games', s:'/blackjack <bet>', p:['!blackjack <bet>','!bj <bet>'], d:'Hit, Stand, and Double Down buttons. Blackjack pays 3:2, wins 1:1, ties push.'},
+  {c:'games', s:'/trivia [topic] [difficulty]', p:['!trivia [topic] [easy|medium|hard]'], d:'A fresh AI-written question on any topic. First correct answer wins 25 / 40 / 75 coins.'},
+  {c:'games', s:'/slots <amount>', p:['!slots <amount>'], d:'Two matching symbols return your bet, three of a kind win 10×.'},
+  {c:'games', s:'/coinflip [amount] [choice]', p:['!cf <amount> <heads|tails>','!coinflip'], d:'Flip for fun, or bet coins on heads or tails.'},
+  {c:'games', s:'/guess', p:['!guess'], d:'Guess a number from 1-100 in 6 tries. Pays up to 100 coins for a first-try win.'},
+  {c:'games', s:'/rps <choice>', p:['!rps <rock|paper|scissors>'], d:'Rock, paper, scissors against Kaleia.'},
+  {c:'tools', s:'/remind <time> <message> [private]', p:['!remind <time> <message>'], d:'Reminders from 30 seconds to 90 days out. Use times like 30m, 2h, 1d, or 1h30m.', dm:1},
+  {c:'tools', s:'/reminders', p:[], d:'See your pending reminders (up to 10). Only you can see the list.', dm:1},
+  {c:'tools', s:'/cancelreminder <number>', p:[], d:'Cancel a reminder using its number from /reminders.', dm:1},
+  {c:'tools', s:'/summarize [messages]', p:['!summarize [5-100]'], d:'A quick recap of the recent conversation in a channel.'},
+  {c:'tools', s:'/birthday set <month> <day>', p:[], d:'Save your birthday for a shout-out and 500 coins on your day (announced 9 AM Central).'},
+  {c:'tools', s:'/birthday view [user]', p:['!birthday','!bday'], d:'See a birthday and how many days away it is.'},
+  {c:'tools', s:'/birthday upcoming  •  /birthday remove', p:[], d:'The next 10 birthdays in the server, or delete yours.'},
+  {c:'comm', s:'/suggest <idea>', p:['!suggest <idea>'], d:'Post an idea to #suggestions with 👍/👎 vote buttons and a discussion thread. You get a DM when staff review it.'},
+  {c:'comm', s:'Role picker buttons', p:[], d:'Click a role button to add that role, and click again to remove it. Pick-one panels swap your choice.'},
+  {c:'comm', s:'/roles create  •  add  •  remove', p:[], d:'Build button role pickers with up to 25 roles. Admin-level roles are blocked automatically.', staff:1},
+  {c:'comm', s:'/suggestion approve|deny|consider <number> [reason]', p:[], d:'Review a suggestion. The author gets a DM with your note.', staff:1},
+  {c:'fun', s:'/8ball <question>', p:['!8ball <question>'], d:'Ask the magic 8-ball.'},
+  {c:'fun', s:'/roll [sides]', p:['!roll'], d:'Roll a die (2-1000 sides, default 6).'},
+  {c:'fun', s:'/avatar [user]', p:['!avatar'], d:'Show someone\'s avatar.'},
+  {c:'fun', s:'/poll <question>', p:['!poll <question>'], d:'Start a 👍 / 👎 poll.'},
+  {c:'fun', s:'/weather [location]', p:['!weather [city]'], d:'Current weather and local time for a city or zip code.', dm:1},
+  {c:'fun', s:'/serverinfo', p:['!serverinfo'], d:'Server stats: owner, members, channels, and creation date.'},
+  {c:'fun', s:'/userinfo [user]', p:['!userinfo'], d:'Member info: ID, join date, and account age.'},
+  {c:'fun', s:'/help', p:['!help','!about'], d:'Everything Kaleia can do, in one card.', dm:1},
+  {c:'support', s:'DM Kaleia', p:[], d:'Send a normal message (no !) to open a private support ticket. Attachments work too.', dm:1},
+  {c:'support', s:null, p:['!close'], d:'In DMs: closes your support ticket and sends you a copy of the conversation.', dm:1},
+  {c:'support', s:'/reply <message> [user_id]', p:['!reply <message>'], d:'Answer a ticket from its thread. The member receives it by DM.', staff:1},
+  {c:'support', s:'/ticket close [reason]', p:['🔒 Close button'], d:'Close a ticket. A full transcript is saved, and the member gets their copy.', staff:1},
+  {c:'support', s:'/ticket list', p:['🙋 Claim button'], d:'Every open ticket and who claimed it. Claim a ticket so everyone knows who\'s on it.', staff:1},
+  {c:'support', s:'/ticket block  •  /ticket unblock', p:[], d:'Stop (or allow again) someone opening support tickets.', staff:1},
+  {c:'mod', s:'/warn <user> <reason>', p:['!warn @user <reason>'], d:'Warn a member (they get a DM). Every 3rd warning = automatic 1-hour timeout.', staff:1},
+  {c:'mod', s:'/warnings <user>  •  /clearwarnings <user> [number]', p:['!warnings @user'], d:'See a member\'s warnings, or remove one or all of them.', staff:1},
+  {c:'mod', s:'/timeout <user> <duration> [reason]', p:['!timeout','!mute'], d:'Time out a member for 10 seconds up to 28 days.', staff:1},
+  {c:'mod', s:'/untimeout <user>', p:['!untimeout','!unmute'], d:'End a timeout early.', staff:1},
+  {c:'mod', s:'/kick <user> [reason]', p:['!kick @user'], d:'Kick a member.', staff:1},
+  {c:'mod', s:'/ban <user> [reason] [delete_messages]', p:['!ban @user'], d:'Ban a member, even one who already left, and optionally clear their recent messages.', staff:1},
+  {c:'mod', s:'/unban <user_id>', p:[], d:'Unban someone by their user ID.', staff:1},
+  {c:'mod', s:'/clear <1-99>', p:['!clear <1-99>'], d:'Bulk delete recent messages (14 days old max).', staff:1},
+  {c:'mod', s:'/say <message> [channel]', p:['!say [#channel] <message>'], d:'Post a message as Kaleia.', staff:1}
+];
+
+const FEATURES = [
+  {c:'ai', e:'🧠', t:'Gemini AI', d:'Ask anything with live Google Search, image understanding, and short-term memory for follow-ups.'},
+  {c:'threads', e:'🧵', t:'Question Threads', d:'Every question gets its own thread. Close it with ✅ Done, or it closes itself after 2 quiet hours.'},
+  {c:'ai', e:'🖱️', t:'Right-Click Actions', d:'Explain, fact-check, or translate any message, privately, from the Apps menu.'},
+  {c:'econ', e:'💰', t:'Economy', d:'Daily streaks, hourly work, weekly bonuses, payments, and gifts with notes.'},
+  {c:'econ', e:'🎵', t:'Leveling', d:'Earn XP by chatting, level up for bonus coins, and climb the leaderboard.'},
+  {c:'games', e:'🎮', t:'Mini-Games', d:'Blackjack, AI trivia on any topic, slots, coin flips, number guessing, and RPS.'},
+  {c:'tools', e:'⏰', t:'Reminders', d:'From 30 seconds to 90 days out, in the channel or by DM. They survive restarts.'},
+  {c:'tools', e:'🎂', t:'Birthdays', d:'A daily shout-out and 500 coins on your special day.'},
+  {c:'comm', e:'💡', t:'Suggestions', d:'Vote with buttons, discuss in threads, and get a DM when staff respond.'},
+  {c:'comm', e:'🎭', t:'Role Pickers', d:'Members click buttons to give themselves roles, with built-in safety checks.'},
+  {c:'support', e:'🎫', t:'DM Support', d:'Private tickets with claim, close, transcripts, and spam protection.'},
+  {c:'mod', e:'🛡️', t:'Moderation', d:'Warnings with auto-timeouts, kicks, bans, bulk delete, and a private mod log.'}
+];
+
+const GAMES = [
+  {e:'🃏', t:'Blackjack', d:'Hit, Stand, Double Down. Blackjack pays 3:2.'},
+  {e:'🧠', t:'AI Trivia', d:'Any topic, 3 difficulties, up to 75 coins.'},
+  {e:'🎰', t:'Slots', d:'Three of a kind pays 10×.'},
+  {e:'🪙', t:'Coin Flip', d:'Free flip, or bet on heads or tails.'},
+  {e:'🔢', t:'Guess', d:'1-100 in 6 tries for up to 100 coins.'},
+  {e:'✊', t:'Rock Paper Scissors', d:'Can you beat Kaleia?'}
+];
+
+const CONFIG = [
+  ['ASK_IN_THREADS','answers.js','Questions open a thread in #kaleia-answers (true), or get answered in the same channel (false).'],
+  ['ANSWER_THREAD_IDLE_CLOSE_MINUTES','answers.js','Close quiet question threads after this many minutes (default 120, 0 = never).'],
+  ['ANSWER_THREAD_IDLE_WARN_MINUTES','answers.js','How early to post the "closing soon" warning (default 15).'],
+  ['GEMINI_MODEL','ai.js','Which Gemini model answers questions and writes summaries.'],
+  ['KALEIA_SYSTEM_PROMPT','ai.js','Kaleia\'s personality and answer length.'],
+  ['SEARCH_BY_DEFAULT','ai.js','Run Google Search on every question (billed per search).'],
+  ['ASK_COOLDOWN_MS','ai.js','Time between AI questions per person (default 5 s).'],
+  ['ASK_KALEIA_PRIVATE','askKaleia.js','Right-click answers are only visible to the person who clicked.'],
+  ['DAILY_* / STREAK_*','economy.js','Daily reward and streak bonuses.'],
+  ['WORK_* / WEEKLY_*','economy.js','/work cooldown and pay, /weekly reward.'],
+  ['STAFF_ROLE_NAMES','staff.js','Which roles count as staff.'],
+  ['MOD_LOG_CHANNEL_NAME','moderation.js','Where mod actions and tickets go (kaleia-modlog).'],
+  ['WARN_AUTO_TIMEOUT_EVERY','moderation.js','Every Nth warning auto-times out the member (default 3).'],
+  ['TICKET_* ','tickets.js','Ticket cooldowns, attachment limits, and transcripts.'],
+  ['SUGGESTIONS_CHANNEL_NAME','suggestions.js','Where suggestions are posted.'],
+  ['WELCOME_CHANNEL_NAME','welcome.js','Where new members are welcomed if their DMs are closed.'],
+  ['BIRTHDAY_*','birthdays.js','Birthday channel, time, timezone, and reward.'],
+  ['AUTO_JOIN_NEW_THREADS','threads.js','Kaleia joins new threads automatically.']
+];
+
+const DATAFILES = [
+  ['userData.json','XP, levels, coins, daily claims, and streaks'],
+  ['answers.json','Question threads, who asked, last activity, and who closed them'],
+  ['reminders.json','Pending reminders'],
+  ['threads.json','Who asked Kaleia to create each thread'],
+  ['warnings.json','Moderation warnings, per server'],
+  ['birthdays.json','Saved birthdays and the last announcement date'],
+  ['tickets.json','Open support tickets and blocked members'],
+  ['suggestions.json','Every suggestion, its votes, and its status']
+];
+
+/* ================= HELPERS ================= */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const now = () => new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 1400);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('📋 Copied ' + (text.length > 34 ? 'to clipboard' : text)); }
+  catch { toast('Select and copy it manually'); }
+}
+
+function msgHTML(who, html) {
+  const k = who === 'k';
+  return `<div class="msg"><div class="av ${k ? 'k' : 'u'}">${k ? '🤖' : '😀'}</div><div><div class="mname">${k ? 'Kaleia<span class="bot">APP</span>' : 'You'} <time>Today at ${now()}</time></div><div class="mtext">${html}</div></div></div>`;
+}
+function typingHTML() {
+  return `<div class="msg" data-typing><div class="av k">🤖</div><div><div class="mname">Kaleia<span class="bot">APP</span></div><div class="typing"><i></i><i></i><i></i></div></div></div>`;
+}
+
+/* ================= HERO CHAT ================= */
+const HERO_SCRIPT = [
+  ['u', '<span class="mention">@Kaleia</span> what\'s a fun fact about octopuses?'],
+  ['k', '🐙 Octopuses have <b>three hearts</b> and <b>blue blood</b>! Two hearts pump blood to the gills, and the third pumps it to the rest of the body.'],
+  ['u', '!daily'],
+  ['k', '🪙 You claimed <b>410 coins</b>! 🔥 Streak: <b>day 7</b> (includes a +250 weekly bonus!)'],
+  ['u', '/remind 30m feed the dog'],
+  ['k', '⏰ Got it! I\'ll remind you in <b>30m</b>.']
+];
+async function runHero() {
+  const box = $('#heroChat');
+  while (true) {
+    box.innerHTML = '';
+    for (const [who, html] of HERO_SCRIPT) {
+      if (who === 'k') {
+        box.insertAdjacentHTML('beforeend', typingHTML());
+        await sleep(1100);
+        box.querySelector('[data-typing]')?.remove();
+      }
+      box.insertAdjacentHTML('beforeend', msgHTML(who, html));
+      await sleep(who === 'u' ? 700 : 1700);
+    }
+    await sleep(3500);
+  }
+}
+
+/* ================= THREAD DEMO ================= */
+const QUESTIONS = [
+  {q:'How do I convert Celsius to Fahrenheit?', a:'🌡️ Multiply by <b>9/5</b> and add <b>32</b>.<br>Example: 20°C × 9/5 + 32 = <b>68°F</b>', f:'what about the other way around?', fa:'Subtract <b>32</b>, then multiply by <b>5/9</b>. So 68°F → (68 − 32) × 5/9 = <b>20°C</b> ✅'},
+  {q:'Give me a quick pasta dinner idea', a:'🍝 <b>Garlic butter pasta:</b> cook spaghetti, toss with butter, sautéed garlic, parmesan, and a pinch of chili flakes. Ready in 15 minutes!', f:'can I add chicken?', fa:'Absolutely! Pan-sear sliced chicken breast first, then cook the garlic in the same pan for extra flavor 🍗'},
+  {q:'Why is the sky blue?', a:'☀️ Sunlight scatters off air molecules, and <b>blue light scatters the most</b> because of its short wavelength. That\'s called <b>Rayleigh scattering</b>.', f:'then why are sunsets orange?', fa:'At sunset, light travels through <b>more atmosphere</b>, so most of the blue scatters away before it reaches you, leaving reds and oranges 🌅'}
+];
+let demoRun = 0;
+function setStep(n) { document.querySelectorAll('#steps li').forEach((li, i) => li.classList.toggle('on', i < n)); }
+async function runDemo(item) {
+  const run = ++demoRun;
+  const box = $('#demoChat'), chan = $('#demoChan'), tag = $('#demoTag'), input = $('#demoInput');
+  const alive = () => run === demoRun;
+  const add = (html) => { if (alive()) box.insertAdjacentHTML('beforeend', html); };
+  const think = async (ms = 1200) => { add(typingHTML()); await sleep(ms); box.querySelector('[data-typing]')?.remove(); };
+  const threadName = '❓ ' + item.q.slice(0, 40) + (item.q.length > 40 ? '…' : '');
+
+  box.innerHTML = ''; chan.textContent = 'general'; tag.textContent = 'step 1'; input.textContent = 'Message #general'; input.classList.remove('locked');
+  setStep(1);
+  add(msgHTML('u', '!ask ' + esc(item.q)));
+  await sleep(900); if (!alive()) return;
+  await think(800); if (!alive()) return;
+  add(msgHTML('k', `🧵 Answering in <span class="thread-link" id="tl">🧵 ${esc(threadName)}</span>`));
+  setStep(2); tag.textContent = 'step 2';
+  await sleep(1600); if (!alive()) return;
+
+  // Jump into the thread
+  box.innerHTML = ''; chan.textContent = threadName; tag.textContent = 'thread in #kaleia-answers'; input.textContent = 'Message ' + threadName;
+  add(`<div class="sys" style="padding-left:0">❓ <b>You</b> asked in #general:<br>&gt; ${esc(item.q)}</div>`);
+  await think(); if (!alive()) return;
+  add(msgHTML('k', `<span class="mention">@You</span><br>${item.a}`));
+  setStep(3); tag.textContent = 'step 3';
+  await sleep(1800); if (!alive()) return;
+  add(msgHTML('u', esc(item.f)));
+  setStep(4); tag.textContent = 'step 4 • no @mention needed';
+  await think(); if (!alive()) return;
+  add(msgHTML('k', item.fa + `<br><button class="dbutton" id="doneBtn">✅ Done, close thread</button>`));
+  setStep(4);
+  $('#doneBtn').addEventListener('click', async (e) => {
+    if (!alive()) return;
+    e.target.disabled = true;
+    add(`<div class="msg"><div class="av k">🤖</div><div><div class="mtext">🔒 <b>Closed by <span class="mention">@You</span>.</b> Thanks for asking! Ask me again any time with <code>/ask</code>, <code>!ask</code>, or an @mention.</div></div></div>`);
+    setStep(5); tag.textContent = '🔒 locked & archived';
+    input.textContent = '🔒 This thread is locked'; input.classList.add('locked');
+    toast('🔒 Thread closed!');
+  });
+  tag.textContent = 'press ✅ Done to close it';
+}
+function initDemo() {
+  const pick = $('#qpick');
+  QUESTIONS.forEach((item, i) => {
+    const b = document.createElement('button');
+    b.textContent = ['🌡️','🍝','☀️'][i] + ' ' + item.q;
+    b.onclick = () => runDemo(item);
+    pick.appendChild(b);
+  });
+}
+
+/* ================= FEATURES ================= */
+function initFeatures() {
+  $('#featGrid').innerHTML = FEATURES.map(f => `<div class="feat" data-cat="${f.c}" tabindex="0"><div class="ico">${f.e}</div><h3>${f.t}</h3><p>${f.d}</p><div class="more">See commands →</div></div>`).join('');
+  document.querySelectorAll('.feat').forEach(el => {
+    const go = () => { setCat(el.dataset.cat); $('#commands').scrollIntoView(); };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  });
+}
+
+/* ================= COMMAND EXPLORER ================= */
+let activeCat = 'all', mode = 'slash';
+function setCat(c) { activeCat = c; renderCats(); renderCmds(); }
+function renderCats() {
+  const counts = {}; COMMANDS.forEach(x => counts[x.c] = (counts[x.c] || 0) + 1);
+  const all = `<button class="cat ${activeCat === 'all' ? 'on' : ''}" data-c="all">✨ All<small>${COMMANDS.length}</small></button>`;
+  $('#cats').innerHTML = all + Object.entries(CATS).map(([k, v]) => `<button class="cat ${activeCat === k ? 'on' : ''}" data-c="${k}">${v.e} ${v.n}<small>${counts[k] || 0}</small></button>`).join('');
+  document.querySelectorAll('.cat').forEach(b => b.onclick = () => setCat(b.dataset.c));
+}
+function renderCmds() {
+  const q = $('#q').value.trim().toLowerCase();
+  const list = COMMANDS.filter(x => (activeCat === 'all' || x.c === activeCat) &&
+    (!q || [x.s, ...x.p, x.d, CATS[x.c].n].join(' ').toLowerCase().includes(q)));
+  $('#cmds').innerHTML = list.map(x => {
+    const slashFirst = mode === 'slash';
+    const main = slashFirst ? (x.s || x.p[0]) : (x.p.find(p => p.startsWith('!')) || x.s || x.p[0]);
+    const alts = [x.s, ...x.p].filter(a => a && a !== main);
+    const badges = (x.staff ? '<span class="badge b-staff">STAFF</span>' : '') + (x.dm ? ' <span class="badge b-dm">DM OK</span>' : '');
+    return `<div class="cmd"><div class="cmd-top"><span class="cmd-name" data-copy="${esc(main)}" title="Click to copy">${CATS[x.c].e} ${esc(main)}</span><span>${badges}</span></div><p>${esc(x.d)}</p>${alts.length ? `<div class="alts">${alts.map(a => `<code data-copy="${esc(a)}" title="Click to copy">${esc(a)}</code>`).join('')}</div>` : ''}</div>`;
+  }).join('');
+  $('#empty').style.display = list.length ? 'none' : 'block';
+  document.querySelectorAll('#cmds [data-copy]').forEach(el => el.onclick = () => {
+    const v = el.dataset.copy;
+    if (v.startsWith('/') || v.startsWith('!')) copyText(v.split('  •  ')[0].split(' <')[0].split(' [')[0]);
+  });
+}
+function initCommands() {
+  renderCats(); renderCmds();
+  $('#q').addEventListener('input', renderCmds);
+  document.querySelectorAll('.modes button').forEach(b => b.onclick = () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('on', x === b));
+    renderCmds();
+  });
+  // Press "/" anywhere to jump to search
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); $('#commands').scrollIntoView(); }
+  });
+}
+
+/* ================= STREAK CALCULATOR ================= */
+function dailyReward(day) {
+  const bonus = Math.min(day - 1, 10) * 10;
+  const milestone = day % 7 === 0 ? 250 : 0;
+  return { total: 100 + bonus + milestone, bonus, milestone };
+}
+function renderStreak() {
+  const day = +$('#dayRange').value;
+  const r = dailyReward(day);
+  $('#dayNum').textContent = day;
+  $('#reward').textContent = r.total;
+  $('#breakdown').innerHTML = `100 base` + (r.bonus ? ` + <b>${r.bonus}</b> streak bonus` : '') + (r.milestone ? ` + <b style="color:var(--gold)">250</b> 7-day bonus 🎉` : '');
+  const weekStart = Math.floor((day - 1) / 7) * 7;
+  $('#week').innerHTML = Array.from({length: 7}, (_, i) => {
+    const d = weekStart + i + 1;
+    const cls = d < day ? 'done' : d === day ? 'today' : '';
+    return `<div class="${cls}">${d % 7 === 0 ? '🎁' : 'D' + d}</div>`;
+  }).join('');
+}
+
+/* ================= SLOTS ================= */
+const SYMBOLS = ['🍒', '🍋', '🍇', '⭐', '💎'];
+let spinning = false;
+async function spin() {
+  if (spinning) return;
+  spinning = true;
+  const reels = [0, 1, 2].map(i => $('#r' + i));
+  $('#slotMsg').textContent = 'Spinning… 🎰';
+  reels.forEach(r => r.classList.add('spin'));
+  const result = [];
+  for (let i = 0; i < 3; i++) {
+    const end = Date.now() + 600 + i * 450;
+    while (Date.now() < end) { reels[i].textContent = SYMBOLS[Math.floor(Math.random() * 5)]; await sleep(70); }
+    result[i] = SYMBOLS[Math.floor(Math.random() * 5)];
+    reels[i].textContent = result[i];
+    reels[i].classList.remove('spin');
+  }
+  const unique = new Set(result).size;
+  $('#slotMsg').innerHTML = unique === 1 ? '💰 JACKPOT! <span class="coins">10× your bet!</span>' : unique === 2 ? '😌 Two of a kind, bet returned!' : '😅 No match. Try again!';
+  spinning = false;
+}
+
+/* ================= DEV TABS ================= */
+function initDev() {
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
+  });
+  $('#cfg').innerHTML = CONFIG.map(([k, f, d]) => `<div><code>${esc(k)}</code> <small style="color:var(--muted)">${f}</small><span>${esc(d)}</span></div>`).join('');
+  $('#datafiles').innerHTML = DATAFILES.map(([k, d]) => `<div><code>${k}</code><span>${d}</span></div>`).join('');
+  document.querySelectorAll('pre').forEach(pre => {
+    const b = document.createElement('button');
+    b.className = 'copy'; b.textContent = 'Copy';
+    b.onclick = () => copyText(pre.querySelector('code').innerText);
+    pre.appendChild(b);
+  });
+}
+
+/* ================= PAGE BEHAVIOR ================= */
+function initPage() {
+  $('#yr').textContent = new Date().getFullYear();
+  if (INVITE_URL) { const b = $('#inviteBtn'); b.href = INVITE_URL; b.style.display = 'inline-flex'; $('#browseBtn').className = 'btn btn-ghost'; }
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), {threshold: .12});
+  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  const links = [...document.querySelectorAll('.navlinks a')];
+  window.addEventListener('scroll', () => {
+    $('#totop').classList.toggle('show', scrollY > 700);
+    let cur = '';
+    document.querySelectorAll('section[id]').forEach(s => { if (scrollY + 120 >= s.offsetTop) cur = s.id; });
+    links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + cur));
+  }, {passive: true});
+  $('#totop').onclick = () => scrollTo({top: 0});
+}
+
+initPage(); initFeatures(); initDemo(); initCommands(); initDev();
+$('#dayRange').addEventListener('input', renderStreak); renderStreak();
+$('#spinBtn').addEventListener('click', spin);
+$('#games-grid').innerHTML = GAMES.map(g => `<div class="game"><div class="e">${g.e}</div><h3>${g.t}</h3><p>${g.d}</p></div>`).join('');
+runHero();
+</script>
+</body>
+</html>
