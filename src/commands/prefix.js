@@ -1,6 +1,7 @@
 // All ! commands, DM handling, passive XP, and number-guess answers (the messageCreate listener)
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts } = require('../ai');
+const { aiHistoryKey, answerInThread, handleFollowUp, isAnswerThread, isFollowUpForKaleia, openAnswerThread, shouldUseAnswerThread } = require('../answers');
 const { birthdayViewText } = require('../birthdays');
 const { client } = require('../client');
 const { buildRankEmbed, claimDaily, claimWeekly, dailyClaimEmbed, dailyCooldownMessage, doWork, giftCoins } = require('../economy');
@@ -108,6 +109,13 @@ client.on('messageCreate', async (message) => {
         } else {
             return message.reply(`📉 Lower! (Attempt ${game.attempts}/6)`);
         }
+    }
+
+    // ----------------------------------------------------
+    // 🧵 FOLLOW-UPS IN ANSWER THREADS (no @mention needed)
+    // ----------------------------------------------------
+    if (isFollowUpForKaleia(message)) {
+        return handleFollowUp(message);
     }
 
     // --- PARSE COMMAND & ARGS ---
@@ -453,7 +461,7 @@ client.on('messageCreate', async (message) => {
     // 🧠 MEMORY, 📝 SUMMARIES & ⏰ REMINDERS
     // ----------------------------------------------------
     if (command === '!forget') {
-        const hadHistory = clearHistory(`${message.channel.id}:${message.author.id}`);
+        const hadHistory = clearHistory(aiHistoryKey(message.channel.id, message.author.id));
         return message.reply(hadHistory
             ? "🧹 Done! I've forgotten our conversation in this channel."
             : "🧠 We don't have an active conversation in this channel, so there's nothing to forget.");
@@ -560,6 +568,21 @@ client.on('messageCreate', async (message) => {
         if (waitSecs) return message.reply(`⏳ Slow down! Try again in ${waitSecs}s.`);
 
         const useSearch = command === '!search' || SEARCH_BY_DEFAULT;
+
+        // Already in an answer thread: answer right here, with the thread's shared memory
+        if (isAnswerThread(message.channel.id)) {
+            return answerInThread(message.channel, message.member, { prompt: userPrompt, images, useSearch, replyTo: message });
+        }
+
+        // Move the question into its own thread in #kaleia-answers and leave a link here
+        if (shouldUseAnswerThread(message.channel)) {
+            const result = await openAnswerThread(message.member, message.channel, userPrompt, images.length);
+            if (result.thread) {
+                await message.reply({ content: `🧵 Answering in ${result.thread}!`, allowedMentions: { parse: [], repliedUser: false } }).catch(() => {});
+                return answerInThread(result.thread, message.member, { prompt: userPrompt, images, useSearch });
+            }
+            console.warn(`Answer thread failed (${result.error}), answering in the channel instead.`);
+        }
 
         try {
             await message.channel.sendTyping();

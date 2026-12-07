@@ -84,6 +84,9 @@ function addToHistory(key, userText, modelText) {
     conversationHistory.set(key, { messages, lastUsed: Date.now() });
 }
 
+// True if there's a live (not expired) conversation stored under this key
+const hasHistory = (key) => getHistory(key).length > 0;
+
 // Wipes a stored conversation. Returns true if there was something to forget.
 function clearHistory(key) {
     const hadHistory = getHistory(key).length > 0;
@@ -147,4 +150,4 @@ async function askGemini({ prompt, images = [], useSearch = false, historyKey = 
     return text;
 }
 
-module.exports = { AI_ALLOWED_MENTIONS, GEMINI_MODEL, SEARCH_BY_DEFAULT, ai, askGemini, checkAskCooldown, clearHistory, getImageParts };
+module.exports = { AI_ALLOWED_MENTIONS, GEMINI_MODEL, SEARCH_BY_DEFAULT, ai, askGemini, checkAskCooldown, clearHistory, getImageParts, hasHistory };
