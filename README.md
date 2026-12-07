@@ -69,9 +69,11 @@ Type `/` in Discord to see every slash command. In the tables below, `<angle bra
 | --- | --- | --- |
 | `/ask question [image] [search]` | `!ask <question>` or `@Kaleia <question>` | Chat with Kaleia. Attach an image to have her look at it. |
 | `/ask search:True` | `!search <question>` | Adds live Google Search for up-to-date answers. |
+| `/done` | `!done` | Inside a question thread: closes it (locks + archives). Same as the ✅ **Done** button. |
 | `/forget` | `!forget` | Clears Kaleia's memory of your conversation in the current channel (or the whole answer thread). |
 
 - **Answer threads:** in a server, every `/ask`, `!ask`, `!search`, or @mention opens its own thread in **#kaleia-answers** (created automatically). Kaleia leaves a 🧵 link where you asked, pings you with the answer inside the thread, and keeps answering follow-ups there with no @mention needed. Anyone can join in; she skips `!` commands and messages aimed at someone else (an @mention or reply to another person). Turn it off with `ASK_IN_THREADS` (see [Configuration](#configuration)).
+- **Closing a thread:** when you're finished, press **✅ Done, close thread** under Kaleia's first answer, or use `/done` / `!done` in the thread. Only the person who asked (or staff) can close it. Kaleia posts a closing note, then locks and archives the thread and forgets its conversation. Staff can reopen one with `/thread unlock`. Unclosed threads still auto-archive after 24 quiet hours.
 
 - **Memory:** Kaleia remembers the last 5 exchanges per person, per channel. In an answer thread, everyone shares one memory so she follows the whole thread. It resets after 30 idle minutes or when the bot restarts.
 - **Images:** PNG, JPEG, WEBP, or HEIC, up to 10 MB, up to 3 per question. Attach an image with no text and she'll describe it.
@@ -394,7 +396,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 50 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 51 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -408,7 +410,7 @@ Kaleia is a long-running process holding a WebSocket connection to Discord, so s
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 50 slash commands`.
+Check the deploy logs for the login message and `Registered 51 slash commands`.
 
 ---
 

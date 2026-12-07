@@ -142,6 +142,7 @@ const slashCommands = [
 
     // 🧠 Memory, 📝 summaries & ⏰ reminders
     { name: 'forget', description: 'Make Kaleia forget your current conversation in this channel' },
+    { name: 'done', description: 'Close and lock your question thread when you\'re finished' },
     {
         name: 'summarize',
         description: 'Get a recap of the recent conversation in this channel',

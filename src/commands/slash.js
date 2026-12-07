@@ -1,7 +1,7 @@
 // Slash command handlers, command registration, and the interactionCreate listener
 const { PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts } = require('../ai');
-const { aiHistoryKey, answerInThread, openAnswerThread, shouldUseAnswerThread } = require('../answers');
+const { ANSWER_CLOSE_BUTTON_PREFIX, aiHistoryKey, answerInThread, closeFromCommand, handleAnswerCloseButton, openAnswerThread, shouldUseAnswerThread } = require('../answers');
 const { handleAskModal, handleMessageContextMenu } = require('../askKaleia');
 const { birthdaySubcommands } = require('../birthdays');
 const { client } = require('../client');
@@ -376,6 +376,13 @@ Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
     // ----------------------------------------------------
     // 🧠 MEMORY, 📝 SUMMARIES & ⏰ REMINDERS
     // ----------------------------------------------------
+    async done(interaction) {
+        return closeFromCommand(interaction.member, interaction.channel, (content, isPrivate) => {
+            const payload = { content, allowedMentions: { parse: [] }, ...(isPrivate ? { flags: EPHEMERAL } : {}) };
+            return interaction.replied ? interaction.followUp(payload) : interaction.reply(payload);
+        });
+    },
+
     async forget(interaction) {
         const hadHistory = clearHistory(aiHistoryKey(interaction.channelId, interaction.user.id));
         return interaction.reply({
@@ -683,6 +690,8 @@ client.on('interactionCreate', async (interaction) => {
         run = () => handleRoleButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(TICKET_BUTTON_PREFIX)) {
         run = () => handleTicketButton(interaction);
+    } else if (interaction.isButton() && interaction.customId.startsWith(ANSWER_CLOSE_BUTTON_PREFIX)) {
+        run = () => handleAnswerCloseButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(SUGGESTION_BUTTON_PREFIX)) {
         run = () => handleSuggestionButton(interaction);
     } else {

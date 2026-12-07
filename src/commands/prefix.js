@@ -1,7 +1,7 @@
 // All ! commands, DM handling, passive XP, and number-guess answers (the messageCreate listener)
 const { ChannelType, PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts } = require('../ai');
-const { aiHistoryKey, answerInThread, handleFollowUp, isAnswerThread, isFollowUpForKaleia, openAnswerThread, shouldUseAnswerThread } = require('../answers');
+const { aiHistoryKey, answerInThread, closeFromCommand, handleFollowUp, isAnswerThread, isFollowUpForKaleia, openAnswerThread, shouldUseAnswerThread } = require('../answers');
 const { birthdayViewText } = require('../birthdays');
 const { client } = require('../client');
 const { buildRankEmbed, claimDaily, claimWeekly, dailyClaimEmbed, dailyCooldownMessage, doWork, giftCoins } = require('../economy');
@@ -460,6 +460,11 @@ client.on('messageCreate', async (message) => {
     // ----------------------------------------------------
     // 🧠 MEMORY, 📝 SUMMARIES & ⏰ REMINDERS
     // ----------------------------------------------------
+    if (command === '!done') {
+        return closeFromCommand(message.member, message.channel, (content) =>
+            message.reply({ content, allowedMentions: { parse: [], repliedUser: false } }));
+    }
+
     if (command === '!forget') {
         const hadHistory = clearHistory(aiHistoryKey(message.channel.id, message.author.id));
         return message.reply(hadHistory

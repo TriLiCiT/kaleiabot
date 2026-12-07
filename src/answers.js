@@ -1,10 +1,11 @@
 // Answer threads: /ask, !ask, !search and @mentions open a thread in #kaleia-answers, and Kaleia answers there
 const path = require('path');
-const { ChannelType, PermissionFlagsBits } = require('discord.js');
-const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, getImageParts, hasHistory } = require('./ai');
+const { ButtonStyle, ChannelType, ComponentType, PermissionFlagsBits } = require('discord.js');
+const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts, hasHistory } = require('./ai');
 const { client } = require('./client');
 const { DATA_DIR, readJsonFile, writeJsonFile } = require('./storage');
-const { splitMessage } = require('./utils');
+const { isStaff } = require('./staff');
+const { EPHEMERAL, splitMessage } = require('./utils');
 
 // ====================================================
 // 🧵 ANSWER THREADS
@@ -15,9 +16,10 @@ const { splitMessage } = require('./utils');
 const ASK_IN_THREADS = true;
 const ANSWERS_CHANNEL_NAME = 'kaleia-answers'; // created automatically if missing (members chat in the threads, not the channel)
 const ANSWER_THREAD_ARCHIVE_MINUTES = 1440;    // threads auto-archive after 24 idle hours (sending a message reopens them)
+const ANSWER_CLOSE_BUTTON_PREFIX = 'answers:close:'; // the ✅ Done button under Kaleia's first answer
 
 // Which threads are answer threads, and what started them. Saved on the Railway volume so follow-ups survive restarts.
-// threadId -> { guildId, askerId, question, createdAt }
+// threadId -> { guildId, askerId, question, createdAt, closedBy?, closedAt? }
 const ANSWERS_FILE = path.join(DATA_DIR, 'answers.json');
 const answerThreads = readJsonFile(ANSWERS_FILE, null) || {};
 const saveAnswerThreads = () => writeJsonFile(ANSWERS_FILE, answerThreads);
@@ -121,13 +123,15 @@ async function answerInThread(thread, member, { prompt, images = [], useSearch =
         const text = replyText || "🤔 I couldn't come up with a response to that one. Try rephrasing it!";
 
         const chunks = splitMessage(text, 1850);
-        if (replyTo) {
-            await replyTo.reply({ content: chunks[0], allowedMentions: AI_ALLOWED_MENTIONS });
-        } else {
-            await thread.send({ content: `${member}\n${chunks[0]}`, allowedMentions: { users: [member.id] } });
-        }
-        for (const chunk of chunks.slice(1)) {
-            await thread.send({ content: chunk, allowedMentions: { parse: [] } });
+        if (!replyTo) chunks[0] = `${member}\n${chunks[0]}`;
+        // The first answer in a thread gets the ✅ Done button on its last message
+        const doneButton = replyTo ? [] : [closeButtonRow(thread.id)];
+        for (let i = 0; i < chunks.length; i++) {
+            const isLast = i === chunks.length - 1;
+            const payload = { content: chunks[i], components: isLast ? doneButton : [] };
+            if (i === 0 && replyTo) await replyTo.reply({ ...payload, allowedMentions: AI_ALLOWED_MENTIONS });
+            else if (i === 0) await thread.send({ ...payload, allowedMentions: { users: [member.id] } });
+            else await thread.send({ ...payload, allowedMentions: { parse: [] } });
         }
     } catch (error) {
         console.error('Gemini API Error (answer thread):', error);
@@ -139,7 +143,7 @@ async function answerInThread(thread, member, { prompt, images = [], useSearch =
 // Should Kaleia answer this message in an answer thread without being asked directly?
 // She answers everything except commands and people clearly talking to someone else.
 function isFollowUpForKaleia(message) {
-    if (!isAnswerThread(message.channel.id)) return false;
+    if (!isAnswerThread(message.channel.id) || message.channel.locked) return false;
     if (message.content.trim().startsWith('!')) return false; // commands are handled normally
     if (message.mentions.has(client.user) && !message.mentions.everyone) return true;
 
@@ -167,6 +171,69 @@ async function handleFollowUp(message, { useSearch = SEARCH_BY_DEFAULT } = {}) {
     return answerInThread(message.channel, message.member, { prompt, images, useSearch, replyTo: message });
 }
 
+// ----------------------------------------------------
+// ✅ CLOSING AN ANSWER THREAD
+// ----------------------------------------------------
+function closeButtonRow(threadId) {
+    return {
+        type: ComponentType.ActionRow,
+        components: [{ type: ComponentType.Button, style: ButtonStyle.Success, custom_id: `${ANSWER_CLOSE_BUTTON_PREFIX}${threadId}`, label: 'Done, close thread', emoji: { name: '✅' } }]
+    };
+}
+
+// The person who asked, or staff, can close an answer thread
+function canCloseAnswerThread(member, threadId) {
+    return answerThreads[threadId]?.askerId === member.id || isStaff(member);
+}
+
+// Locks and archives an answer thread. Returns { error } or { ok }.
+// Send any reply BEFORE calling this, because posting in an archived thread reopens it.
+async function closeAnswerThread(thread, member) {
+    try {
+        await thread.edit({ locked: true, archived: true, reason: `Answer thread closed by ${member.user.tag}` });
+    } catch (err) {
+        console.error('Answer thread close error:', err);
+        return { error: '⚠️ I couldn\'t close this thread. I need **Manage Threads** in this channel.' };
+    }
+    clearHistory(`answers:${thread.id}`);
+    answerThreads[thread.id] = { ...answerThreads[thread.id], closedBy: member.id, closedAt: Date.now() };
+    saveAnswerThreads();
+    console.log(`🔒 Answer thread ${thread.id} closed by ${member.user.tag}`);
+    return { ok: true };
+}
+
+// Shared checks for the button, /done, and !done. Returns an error message, or null if it can close.
+function closeProblem(member, thread) {
+    if (!thread || !isAnswerThread(thread.id)) return '🧵 This only works inside a question thread in #' + ANSWERS_CHANNEL_NAME + '.';
+    if (thread.locked) return '🔒 This thread is already closed.';
+    if (!canCloseAnswerThread(member, thread.id)) return '❌ Only the person who asked (or staff) can close this thread.';
+    return null;
+}
+
+const closedNotice = (member) => `🔒 **Closed by ${member}.** Thanks for asking! Ask me again any time with \`/ask\`, \`!ask\`, or an @mention.`;
+
+// ✅ Done button
+async function handleAnswerCloseButton(interaction) {
+    const thread = interaction.channel;
+    const problem = closeProblem(interaction.member, thread);
+    if (problem) return interaction.reply({ content: problem, flags: EPHEMERAL });
+
+    // Remove the button, post the notice, then lock + archive
+    await interaction.update({ components: [] });
+    await thread.send({ content: closedNotice(interaction.member), allowedMentions: { parse: [] } }).catch(() => {});
+    const result = await closeAnswerThread(thread, interaction.member);
+    if (result.error) await interaction.followUp({ content: result.error, flags: EPHEMERAL }).catch(() => {});
+}
+
+// /done and !done. `respond(text, isPrivate)` sends the reply the right way for each.
+async function closeFromCommand(member, thread, respond) {
+    const problem = closeProblem(member, thread);
+    if (problem) return respond(problem, true);
+    await respond(closedNotice(member), false);
+    const result = await closeAnswerThread(thread, member);
+    if (result.error) await respond(result.error, true);
+}
+
 // Forget the thread once it's deleted
 client.on('threadDelete', (thread) => {
     if (answerThreads[thread.id]) {
@@ -176,7 +243,10 @@ client.on('threadDelete', (thread) => {
 });
 
 module.exports = {
+    ANSWER_CLOSE_BUTTON_PREFIX,
     ANSWERS_CHANNEL_NAME,
+    closeFromCommand,
+    handleAnswerCloseButton,
     aiHistoryKey,
     answerInThread,
     handleFollowUp,
