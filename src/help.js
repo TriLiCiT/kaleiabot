@@ -26,7 +26,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🤖 Gemini AI',
-                value: '• `/ask`, `!ask <question>`, or `@Kaleia <question>` - Chat with Kaleia, powered by Gemini 3.8 Flash!\n• **Attach an image** to your question and Kaleia will look at it.\n• `/ask search:True` or `!search <question>` - Adds live Google Search for up-to-date answers.\n• Kaleia remembers your recent conversation in each channel. Use `/forget` to start fresh.'
+                value: '• `/ask`, `!ask <question>`, or `@Kaleia <question>` - Chat with Kaleia, powered by Gemini 3.8 Flash!\n• 🧵 Each question gets its own thread in **#kaleia-answers**. Keep chatting there and she\'ll keep answering, no @mention needed. Press **✅ Done** or use `/done` to close it (it also closes itself after 1 quiet hour).\n• **Attach an image** to your question and Kaleia will look at it.\n• `/ask search:True` or `!search <question>` - Adds live Google Search for up-to-date answers.\n• Kaleia remembers your recent conversation in each channel. Use `/forget` to start fresh.'
             },
             {
                 name: '⏰ Reminders & Summaries',

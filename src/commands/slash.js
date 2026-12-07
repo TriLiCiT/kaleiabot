@@ -1,6 +1,7 @@
 // Slash command handlers, command registration, and the interactionCreate listener
 const { PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts } = require('../ai');
+const { ANSWER_CLOSE_BUTTON_PREFIX, aiHistoryKey, answerInThread, closeFromCommand, handleAnswerCloseButton, openAnswerThread, shouldUseAnswerThread } = require('../answers');
 const { handleAskModal, handleMessageContextMenu } = require('../askKaleia');
 const { birthdaySubcommands } = require('../birthdays');
 const { client } = require('../client');
@@ -43,8 +44,20 @@ const slashHandlers = {
 
         // Gemini can take longer than Discord's 3-second window, so defer first
         await interaction.deferReply();
+
+        // In a server, the question gets its own thread in #kaleia-answers and this reply becomes a link to it
+        if (interaction.guild && shouldUseAnswerThread(interaction.channel)) {
+            const result = await openAnswerThread(interaction.member, interaction.channel, question, images.length);
+            if (result.thread) {
+                await interaction.editReply({ content: `🧵 ${interaction.user} asked: **${question.slice(0, 200)}**
+Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
+                return answerInThread(result.thread, interaction.member, { prompt: question, images, useSearch });
+            }
+            console.warn(`Answer thread failed (${result.error}), answering in the channel instead.`);
+        }
+
         try {
-            const replyText = await askGemini({ prompt: question, images, useSearch, historyKey: `${interaction.channelId}:${interaction.user.id}` });
+            const replyText = await askGemini({ prompt: question, images, useSearch, historyKey: aiHistoryKey(interaction.channelId, interaction.user.id) });
             if (!replyText) {
                 return interaction.editReply("🤔 I couldn't come up with a response to that one. Try rephrasing it!");
             }
@@ -363,8 +376,15 @@ const slashHandlers = {
     // ----------------------------------------------------
     // 🧠 MEMORY, 📝 SUMMARIES & ⏰ REMINDERS
     // ----------------------------------------------------
+    async done(interaction) {
+        return closeFromCommand(interaction.member, interaction.channel, (content, isPrivate) => {
+            const payload = { content, allowedMentions: { parse: [] }, ...(isPrivate ? { flags: EPHEMERAL } : {}) };
+            return interaction.replied ? interaction.followUp(payload) : interaction.reply(payload);
+        });
+    },
+
     async forget(interaction) {
-        const hadHistory = clearHistory(`${interaction.channelId}:${interaction.user.id}`);
+        const hadHistory = clearHistory(aiHistoryKey(interaction.channelId, interaction.user.id));
         return interaction.reply({
             content: hadHistory
                 ? "🧹 Done! I've forgotten our conversation in this channel."
@@ -670,6 +690,8 @@ client.on('interactionCreate', async (interaction) => {
         run = () => handleRoleButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(TICKET_BUTTON_PREFIX)) {
         run = () => handleTicketButton(interaction);
+    } else if (interaction.isButton() && interaction.customId.startsWith(ANSWER_CLOSE_BUTTON_PREFIX)) {
+        run = () => handleAnswerCloseButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(SUGGESTION_BUTTON_PREFIX)) {
         run = () => handleSuggestionButton(interaction);
     } else {

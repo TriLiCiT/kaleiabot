@@ -10,6 +10,7 @@ github_kaleiabot_token.txt
 userData.json
 reminders.json
 threads.json
+answers.json
 warnings.json
 birthdays.json
 tickets.json

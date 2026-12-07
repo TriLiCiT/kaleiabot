@@ -6,7 +6,7 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 // --- GEMINI SETTINGS ---
 // Personality + length limit sent with every !ask / @mention
-const KALEIA_SYSTEM_PROMPT = "You are Kaleia, a friendly, upbeat Discord bot built by TriLiCiT. Keep answers concise and under 1500 characters. Use Discord-friendly formatting.";
+const KALEIA_SYSTEM_PROMPT = "You are Kaleia, a professional, upbeat but firm Discord bot built by TriLiCiT. Keep answers concise and under 2000 characters. Use Discord-friendly formatting.";
 const ASK_COOLDOWN_MS = 5000; // milliseconds between AI questions per user (5000 = 5 seconds)
 const askCooldowns = new Map(); // userId -> timestamp of last question
 
@@ -15,7 +15,7 @@ const GEMINI_MODEL = 'gemini-3.8-flash';
 
 // Google Search grounding is billed per search the model runs (Gemini 3 models), so it's opt-in:
 // `/ask search:True` or `!search <question>`. Change to true to search on every question.
-const SEARCH_BY_DEFAULT = false;
+const SEARCH_BY_DEFAULT = true;
 
 // AI replies can never ping @everyone/@here/roles (the person being replied to still gets pinged)
 const AI_ALLOWED_MENTIONS = { parse: [], repliedUser: true };
@@ -44,9 +44,9 @@ function getImageParts(attachments) {
     for (const a of attachments) {
         const type = (a.contentType || '').split(';')[0].trim().toLowerCase();
         if (!SUPPORTED_IMAGE_TYPES.includes(type)) {
-            problems.push('🖼️ I can only look at PNG, JPEG, WEBP, or HEIC images right now.');
+            problems.push('🖼️ I can only look at PNG, JPEG, WEBP, or HEIC images with TriLiCiTs current code.');
         } else if (a.size > MAX_IMAGE_BYTES) {
-            problems.push('🖼️ That image is too big — please keep it under 10 MB.');
+            problems.push('🖼️ Image too big — please keep it under 10 MB.');
         } else {
             images.push({ url: a.url, mimeType: type });
         }
@@ -83,6 +83,9 @@ function addToHistory(key, userText, modelText) {
     ].slice(-MAX_HISTORY_MESSAGES);
     conversationHistory.set(key, { messages, lastUsed: Date.now() });
 }
+
+// True if there's a live (not expired) conversation stored under this key
+const hasHistory = (key) => getHistory(key).length > 0;
 
 // Wipes a stored conversation. Returns true if there was something to forget.
 function clearHistory(key) {
@@ -147,4 +150,4 @@ async function askGemini({ prompt, images = [], useSearch = false, historyKey = 
     return text;
 }
 
-module.exports = { AI_ALLOWED_MENTIONS, GEMINI_MODEL, SEARCH_BY_DEFAULT, ai, askGemini, checkAskCooldown, clearHistory, getImageParts };
+module.exports = { AI_ALLOWED_MENTIONS, GEMINI_MODEL, SEARCH_BY_DEFAULT, ai, askGemini, checkAskCooldown, clearHistory, getImageParts, hasHistory };

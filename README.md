@@ -55,7 +55,7 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
 | 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
-| 👋 **Welcome DM** | New members get a private welcome message with a quick guide. |
+| 👋 **Welcome** | New members get a private welcome DM with a quick guide. If their DMs are closed, Kaleia welcomes them in **#welcome** instead. |
 
 ---
 
@@ -69,9 +69,14 @@ Type `/` in Discord to see every slash command. In the tables below, `<angle bra
 | --- | --- | --- |
 | `/ask question [image] [search]` | `!ask <question>` or `@Kaleia <question>` | Chat with Kaleia. Attach an image to have her look at it. |
 | `/ask search:True` | `!search <question>` | Adds live Google Search for up-to-date answers. |
-| `/forget` | `!forget` | Clears Kaleia's memory of your conversation in the current channel. |
+| `/done` | `!done` | Inside a question thread: closes it (locks + archives). Same as the ✅ **Done** button. |
+| `/forget` | `!forget` | Clears Kaleia's memory of your conversation in the current channel (or the whole answer thread). |
 
-- **Memory:** Kaleia remembers the last 5 exchanges per person, per channel. It resets after 30 idle minutes or when the bot restarts.
+- **Answer threads:** in a server, every `/ask`, `!ask`, `!search`, or @mention opens its own thread in **#kaleia-answers** (created automatically). Kaleia leaves a 🧵 link where you asked, pings you with the answer inside the thread, and keeps answering follow-ups there with no @mention needed. Anyone can join in; she skips `!` commands and messages aimed at someone else (an @mention or reply to another person). Turn it off with `ASK_IN_THREADS` (see [Configuration](#configuration)).
+- **Closing a thread:** when you're finished, press **✅ Done, close thread** under Kaleia's first answer, or use `/done` / `!done` in the thread. Only the person who asked (or staff) can close it. Kaleia posts a closing note, then locks and archives the thread and forgets its conversation. Staff can reopen one with `/thread unlock`.
+- **Idle timer:** a question thread with no messages from people for **1 hour** closes itself the same way (locked + archived). Kaleia posts a heads-up **10 minutes** before, and any message resets the timer. Timers are saved, so they survive restarts. Change or turn off with `ANSWER_THREAD_IDLE_CLOSE_MINUTES` / `ANSWER_THREAD_IDLE_WARN_MINUTES`.
+
+- **Memory:** Kaleia remembers the last 5 exchanges per person, per channel. In an answer thread, everyone shares one memory so she follows the whole thread. It resets after 30 idle minutes or when the bot restarts.
 - **Images:** PNG, JPEG, WEBP, or HEIC, up to 10 MB, up to 3 per question. Attach an image with no text and she'll describe it.
 - **Search:** opt-in (see [Configuration](#configuration)). Answers show what was searched and link the top sources.
 - **Cooldown:** 5 seconds between questions per person.
@@ -319,7 +324,7 @@ const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
 **Other DM features**
 - In DMs, `!rank` shows your full rank card privately (level, XP, coins, and daily streak), `!balance` shows your coins, and `!close` closes your ticket. Any other `!` command gets a short help message instead of becoming a ticket.
 - Slash commands that work in DMs: `/ask`, `/forget`, `/rank`, `/balance`, `/weather`, `/help`, `/remind`, `/reminders`, `/cancelreminder`.
-- New members receive a **welcome DM** explaining how to use the bot (skipped quietly if their DMs are closed).
+- New members receive a **welcome DM** explaining how to use the bot. If their DMs are closed, the welcome is posted in **#welcome** with a ping instead (or the server's system channel if there's no #welcome). Bots and apps that join are skipped.
 
 ---
 
@@ -369,7 +374,7 @@ Never commit this file. It belongs in `.gitignore`.
 **Bot tab → Privileged Gateway Intents.** Turn on:
 
 - ✅ **Message Content Intent** (reads commands, `!ask`, and summaries)
-- ✅ **Server Members Intent** (welcome DMs)
+- ✅ **Server Members Intent** (welcome messages)
 - ✅ **Presence Intent** (the code requests it; Discord rejects the connection with "Used disallowed intents" if it's off)
 
 **Invite the bot** with the `bot` and `applications.commands` scopes and these permissions:
@@ -392,7 +397,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 50 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 51 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -406,7 +411,7 @@ Kaleia is a long-running process holding a WebSocket connection to Discord, so s
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 50 slash commands`.
+Check the deploy logs for the login message and `Registered 51 slash commands`.
 
 ---
 
@@ -421,6 +426,9 @@ Settings are constants at the top of each feature's file in `src/`:
 | `SEARCH_BY_DEFAULT` | `ai.js` | `false` | `true` runs Google Search on every question. Search is billed per search the model runs, so it's opt-in by default. |
 | `ASK_COOLDOWN_MS` | `ai.js` | `5000` | Time between AI questions per person. |
 | `MAX_HISTORY_MESSAGES` / `HISTORY_TTL_MS` | `ai.js` | `10` / 30 min | How much conversation Kaleia remembers and for how long. |
+| `ASK_IN_THREADS` | `answers.js` | `true` | Questions open a thread in the answers channel. `false` answers in the same channel instead. |
+| `ANSWER_THREAD_IDLE_CLOSE_MINUTES` / `ANSWER_THREAD_IDLE_WARN_MINUTES` | `answers.js` | `60` / `10` | Close a question thread after this many quiet minutes (`0` = never), and how early to warn first (`0` = no warning). |
+| `ANSWERS_CHANNEL_NAME` / `ANSWER_THREAD_ARCHIVE_MINUTES` | `answers.js` | `kaleia-answers` / 1440 | Where answer threads go (created if missing) and when idle threads auto-archive. |
 | `ASK_KALEIA_PRIVATE` | `askKaleia.js` | `true` | Right-click answers are only visible to the person who clicked. |
 | `DEFAULT_WEATHER_LOCATIONS` / `WEATHER_TIMEOUT_MS` | `weather.js` | a list of cities / 10 s | Cities shown by `/weather` with no location, and how long to wait for the weather service. |
 | `TRIVIA_DIFFICULTIES` | `games/trivia.js` | 25 / 40 / 75 coins | Reward and time limit for each trivia difficulty. |
@@ -443,6 +451,7 @@ Settings are constants at the top of each feature's file in `src/`:
 | `SUGGESTION_COOLDOWN_MS` / `SUGGESTION_MIN_LENGTH` / `SUGGESTION_MAX_LENGTH` | `suggestions.js` | 5 min / 10 / 1000 | Suggestion limits. |
 | `SUGGESTION_THREADS` | `suggestions.js` | `true` | Open a discussion thread on every suggestion. |
 | `MAX_ROLE_BUTTONS` / `DANGEROUS_PERMISSIONS` | `roles.js` | 25 / staff permissions | Role-picker size limit, and which permissions block a role from being a button role. |
+| `WELCOME_CHANNEL_NAME` | `welcome.js` | `welcome` | Where new members are welcomed when their DMs are closed (falls back to the system channel). |
 | `BIRTHDAY_CHANNEL_NAME` | `birthdays.js` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
 | `BIRTHDAY_TIMEZONE` / `BIRTHDAY_ANNOUNCE_HOUR` | `birthdays.js` | `America/Chicago` / `9` | When birthdays are announced. |
 | `BIRTHDAY_COINS` | `birthdays.js` | `500` | Birthday bonus, paid once per year. |
@@ -458,12 +467,13 @@ Settings are constants at the top of each feature's file in `src/`:
 `index.js` only starts the bot. Each feature lives in its own file under `src/`:
 
 ```text
-index.js                 startup: loads .env, error handlers, ready event, welcome DM, login
+index.js                 startup: loads .env, error handlers, ready event, login
 src/
 ├── client.js            the Discord client (intents, safe default mentions), shared by every file
 ├── storage.js           data folder, safe JSON read/write, userData (XP, levels, coins)
 ├── utils.js             small helpers: message splitting, cooldowns, durations
 ├── ai.js                Gemini settings, image input, conversation memory, askGemini()
+├── answers.js           answer threads in #kaleia-answers (+ follow-ups)
 ├── askKaleia.js         right-click Explain / Fact-check / Translate / Ask
 ├── economy.js           daily + streaks, /work, /weekly, /gift, rank card
 ├── birthdays.js         birthdays and the daily announcement
@@ -477,6 +487,7 @@ src/
 ├── roles.js             button role pickers
 ├── weather.js           weather from wttr.in
 ├── help.js              the /help embed
+├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
 └── commands/
     ├── definitions.js   every slash command and right-click action Discord shows
@@ -495,6 +506,7 @@ src/
 | `userData.json` | XP, levels, coin balances, daily-claim times, and streaks | Railway volume (or the project folder, next to `index.js`, locally) |
 | `reminders.json` | Pending reminders | Same folder as above |
 | `threads.json` | Who asked Kaleia to create each thread | Same folder as above |
+| `answers.json` | Which threads are answer threads, who asked, the question, last activity (for the idle timer), and who closed them | Same folder as above |
 | `warnings.json` | Moderation warnings, per server | Same folder as above |
 | `birthdays.json` | Saved birthdays and the last announcement date | Same folder as above |
 | `tickets.json` | Open support tickets (thread, card, who claimed it) and members blocked from tickets | Same folder as above |
@@ -512,6 +524,7 @@ node_modules/
 userData.json
 reminders.json
 threads.json
+answers.json
 warnings.json
 birthdays.json
 tickets.json
