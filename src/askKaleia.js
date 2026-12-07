@@ -12,14 +12,14 @@ const ASK_KALEIA_PRIVATE = true;
 const ASK_ABOUT_MESSAGE = 'Ask Kaleia about this';
 const CONTEXT_ACTIONS = {
     'Explain this': {
-        instruction: 'Explain what this Discord message means in simple, friendly terms. If it has slang, jokes, references, code, or jargon, explain those.'
+        instruction: 'Explain what this message means in simple, friendly terms. If it has slang, jokes, references, code, or jargon, explain those.'
     },
     'Fact-check this': {
-        instruction: 'Fact-check the claims in this Discord message. Say clearly which parts are accurate, which are wrong or misleading, and which can\'t be verified, with brief reasons. If it makes no factual claims, say so.',
+        instruction: 'Fact-check the claims in this message. Say clearly which parts are accurate, which are wrong or misleading, and which can\'t be verified, with brief reasons. If it makes no factual claims, say so.',
         search: true // uses Google Search for current facts (billed per search)
     },
     'Translate to English': {
-        instruction: 'Translate this Discord message into natural English and say what language it was written in. If it is already in English, say so and explain any slang instead.'
+        instruction: 'Translate this message into natural English and say what language it was written in. If it is already in English, say so and explain any slang instead.'
     }
 };
 
@@ -114,7 +114,7 @@ async function handleAskModal(interaction) {
     const pending = pendingAskModals.get(key);
     pendingAskModals.delete(key);
     if (!pending) {
-        return interaction.reply({ content: '⌛ I lost track of that message (it took a while, or I restarted). Right-click it and try again!', flags: EPHEMERAL });
+        return interaction.reply({ content: '⌛ I lost track of that message (I have limited memory so after enough idle time, my memory is cleared). Try again purty please.', flags: EPHEMERAL });
     }
 
     const question = interaction.fields.getTextInputValue('question').trim();

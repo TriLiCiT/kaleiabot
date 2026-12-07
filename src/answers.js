@@ -15,13 +15,13 @@ const { EPHEMERAL, formatDuration, splitMessage } = require('./utils');
 // without needing an @mention. Set ASK_IN_THREADS to false to go back to answering in the same channel.
 const ASK_IN_THREADS = true;
 const ANSWERS_CHANNEL_NAME = 'kaleia-answers'; // created automatically if missing (members chat in the threads, not the channel)
-const ANSWER_THREAD_ARCHIVE_MINUTES = 1440;    // threads auto-archive after 24 idle hours (sending a message reopens them)
+const ANSWER_THREAD_ARCHIVE_MINUTES = 720;    // threads auto-archive after 12 idle hours (sending a message reopens them)
 const ANSWER_CLOSE_BUTTON_PREFIX = 'answers:close:'; // the ✅ Done button under Kaleia's first answer
 
 // ⏰ Idle timer: a question thread with no messages from people for this long is closed (locked + archived) automatically.
 // A heads-up is posted a little before, and any message resets the timer. Set IDLE_CLOSE_MINUTES to 0 to turn it off.
-const ANSWER_THREAD_IDLE_CLOSE_MINUTES = 60;
-const ANSWER_THREAD_IDLE_WARN_MINUTES = 10; // how long before closing to post the warning (0 = no warning)
+const ANSWER_THREAD_IDLE_CLOSE_MINUTES = 120;
+const ANSWER_THREAD_IDLE_WARN_MINUTES = 15; // how long before closing to post the warning (0 = no warning)
 const IDLE_CHECK_EVERY_MS = 60 * 1000;      // how often to check the timers
 
 // Which threads are answer threads, and what started them. Saved on the Railway volume so follow-ups survive restarts.
@@ -47,7 +47,7 @@ async function getAnswersChannel(guild) {
         const creating = guild.channels.create({
             name: ANSWERS_CHANNEL_NAME,
             type: ChannelType.GuildText,
-            topic: 'Every question asked to Kaleia gets its own thread here. Keep chatting in the thread and she will keep answering.',
+            topic: 'Anytime you ask Kaleia a question, she opens a thread to answer it. If you want to continue with the conversation, just reply in the thread & she will keep answering here. Threads auto-close after 12 hours of no activity (you can also press the ✅ Done button to close it sooner).',
             permissionOverwrites: [
                 { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessagesInThreads], deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.CreatePublicThreads] },
                 { id: client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.CreatePublicThreads, PermissionFlagsBits.SendMessagesInThreads, PermissionFlagsBits.ManageThreads] }

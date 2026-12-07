@@ -66,7 +66,7 @@ function threadCreateProblem(member, channel, { name, isPrivate = false }) {
 
     const createPerm = isPrivate ? PermissionFlagsBits.CreatePrivateThreads : PermissionFlagsBits.CreatePublicThreads;
     if (!parent.permissionsFor(member)?.has([PermissionFlagsBits.ViewChannel, createPerm])) {
-        return { error: `❌ You don't have permission to create ${isPrivate ? 'private ' : ''}threads in <#${parent.id}>.` };
+        return { error: `❌ If your reading this, you don't have permission to create ${isPrivate ? 'private ' : ''}threads in <#${parent.id}>. Please @TriLiCiT or @xAngeLiCiTx and they will give you permission or make the thread for you.` };
     }
     if (!botPermsIn(parent)?.has([PermissionFlagsBits.ViewChannel, createPerm, PermissionFlagsBits.SendMessagesInThreads])) {
         return { error: `❌ I need the **Create ${isPrivate ? 'Private' : 'Public'} Threads** and **Send Messages in Threads** permissions in <#${parent.id}>.` };
@@ -151,16 +151,16 @@ const threadSubcommands = {
         const member = interaction.member;
         const isMod = thread.permissionsFor(member)?.has(PermissionFlagsBits.ManageThreads);
         if ((name || archiveAfter !== null) && !canManageThread(member, thread)) {
-            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads** can edit it.", flags: EPHEMERAL });
+            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads Permission** can edit it.", flags: EPHEMERAL });
         }
         if (slowmode !== null && !isMod) {
-            return interaction.reply({ content: '❌ Changing slowmode needs the **Manage Threads** permission.', flags: EPHEMERAL });
+            return interaction.reply({ content: '❌ Changing slowmode needs the **Manage Threads Permission**.', flags: EPHEMERAL });
         }
         if (thread.locked && !isMod) {
-            return interaction.reply({ content: '🔒 That thread is locked, so only staff can change it.', flags: EPHEMERAL });
+            return interaction.reply({ content: '🔒 Thread is locked, contact @TriLiCiT or @xAngeLiCiTx to have it unlocked.', flags: EPHEMERAL });
         }
         if (!botCanManageThread(thread) || (slowmode !== null && !botPermsIn(thread)?.has(PermissionFlagsBits.ManageThreads))) {
-            return interaction.reply({ content: `❌ I need the **Manage Threads** permission to edit <#${thread.id}>.`, flags: EPHEMERAL });
+            return interaction.reply({ content: `❌ I need the **Manage Threads Permission** to edit <#${thread.id}>.`, flags: EPHEMERAL });
         }
 
         const changes = {};
@@ -196,10 +196,10 @@ const threadSubcommands = {
         if (!thread) return interaction.reply({ content: NOT_IN_THREAD, flags: EPHEMERAL });
         if (thread.archived) return interaction.reply({ content: '🗄️ That thread is already archived.', flags: EPHEMERAL });
         if (!canManageThread(interaction.member, thread)) {
-            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads** can archive it.", flags: EPHEMERAL });
+            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads Permission** can archive it.", flags: EPHEMERAL });
         }
         if (!botCanManageThread(thread)) {
-            return interaction.reply({ content: `❌ I need the **Manage Threads** permission to archive <#${thread.id}>.`, flags: EPHEMERAL });
+            return interaction.reply({ content: `❌ I need the **Manage Threads Permission** to archive <#${thread.id}>.`, flags: EPHEMERAL });
         }
 
         // Reply before archiving: once it's archived, the reply would reopen it
@@ -220,11 +220,11 @@ const threadSubcommands = {
         const thread = await resolveTargetThread(interaction);
         if (!thread) return interaction.reply({ content: NOT_IN_THREAD, flags: EPHEMERAL });
         if (!thread.permissionsFor(interaction.member)?.has(PermissionFlagsBits.ManageThreads)) {
-            return interaction.reply({ content: '❌ Locking threads needs the **Manage Threads** permission.', flags: EPHEMERAL });
+            return interaction.reply({ content: '❌ Locking threads needs the **Manage Threads Permission**.', flags: EPHEMERAL });
         }
         if (thread.locked) return interaction.reply({ content: '🔒 That thread is already locked.', flags: EPHEMERAL });
         if (!botPermsIn(thread)?.has(PermissionFlagsBits.ManageThreads)) {
-            return interaction.reply({ content: `❌ I need the **Manage Threads** permission to lock <#${thread.id}>.`, flags: EPHEMERAL });
+            return interaction.reply({ content: `❌ I need the **Manage Threads Permission** to lock <#${thread.id}>.`, flags: EPHEMERAL });
         }
 
         await interaction.deferReply(interaction.channelId === thread.id ? {} : { flags: EPHEMERAL });
@@ -241,11 +241,11 @@ const threadSubcommands = {
         const thread = await resolveTargetThread(interaction);
         if (!thread) return interaction.reply({ content: NOT_IN_THREAD, flags: EPHEMERAL });
         if (!thread.permissionsFor(interaction.member)?.has(PermissionFlagsBits.ManageThreads)) {
-            return interaction.reply({ content: '❌ Unlocking threads needs the **Manage Threads** permission.', flags: EPHEMERAL });
+            return interaction.reply({ content: '❌ Unlocking threads needs the **Manage Threads Permission**.', flags: EPHEMERAL });
         }
         if (!thread.locked) return interaction.reply({ content: "🔓 That thread isn't locked.", flags: EPHEMERAL });
         if (!botPermsIn(thread)?.has(PermissionFlagsBits.ManageThreads)) {
-            return interaction.reply({ content: `❌ I need the **Manage Threads** permission to unlock <#${thread.id}>.`, flags: EPHEMERAL });
+            return interaction.reply({ content: `❌ I need the **Manage Threads Permission** to unlock <#${thread.id}>.`, flags: EPHEMERAL });
         }
 
         await interaction.deferReply(interaction.channelId === thread.id ? {} : { flags: EPHEMERAL });
@@ -268,7 +268,7 @@ const threadSubcommands = {
         if (!thread.joinable) {
             return interaction.reply({
                 content: thread.type === ChannelType.PrivateThread
-                    ? "🔒 I can't join private threads on my own. @mention me inside the thread to add me, or give me **Manage Threads**."
+                    ? "🔒 I can't join private threads on my own. @mention me inside the thread to add me, or give me **Manage Threads Permission**."
                     : `❌ I can't join <#${thread.id}>. Check that I can view that channel.`,
                 flags: EPHEMERAL
             });
@@ -287,7 +287,7 @@ const threadSubcommands = {
         const thread = await resolveTargetThread(interaction);
         if (!thread) return interaction.reply({ content: NOT_IN_THREAD, flags: EPHEMERAL });
         if (!canManageThread(interaction.member, thread)) {
-            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads** can make me leave.", flags: EPHEMERAL });
+            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads Permission** can make me leave.", flags: EPHEMERAL });
         }
         if (!thread.joined) return interaction.reply({ content: `👋 I'm not in <#${thread.id}>.`, flags: EPHEMERAL });
 
@@ -306,7 +306,7 @@ const threadSubcommands = {
         const target = interaction.options.getMember('user');
         if (!target) return interaction.reply({ content: '⚠️ I could not find that member in this server.', flags: EPHEMERAL });
         if (!canManageThread(interaction.member, thread)) {
-            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads** can add people.", flags: EPHEMERAL });
+            return interaction.reply({ content: "❌ Only the thread's creator or staff with **Manage Threads Permission** can add people.", flags: EPHEMERAL });
         }
         if (thread.archived) {
             return interaction.reply({ content: '🗄️ That thread is archived. Send a message in it to reopen it, then try again.', flags: EPHEMERAL });
