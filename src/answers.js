@@ -5,7 +5,7 @@ const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, cle
 const { client } = require('./client');
 const { DATA_DIR, readJsonFile, writeJsonFile } = require('./storage');
 const { isStaff } = require('./staff');
-const { EPHEMERAL, splitMessage } = require('./utils');
+const { EPHEMERAL, formatDuration, splitMessage } = require('./utils');
 
 // ====================================================
 // 🧵 ANSWER THREADS
@@ -18,8 +18,14 @@ const ANSWERS_CHANNEL_NAME = 'kaleia-answers'; // created automatically if missi
 const ANSWER_THREAD_ARCHIVE_MINUTES = 1440;    // threads auto-archive after 24 idle hours (sending a message reopens them)
 const ANSWER_CLOSE_BUTTON_PREFIX = 'answers:close:'; // the ✅ Done button under Kaleia's first answer
 
+// ⏰ Idle timer: a question thread with no messages from people for this long is closed (locked + archived) automatically.
+// A heads-up is posted a little before, and any message resets the timer. Set IDLE_CLOSE_MINUTES to 0 to turn it off.
+const ANSWER_THREAD_IDLE_CLOSE_MINUTES = 60;
+const ANSWER_THREAD_IDLE_WARN_MINUTES = 10; // how long before closing to post the warning (0 = no warning)
+const IDLE_CHECK_EVERY_MS = 60 * 1000;      // how often to check the timers
+
 // Which threads are answer threads, and what started them. Saved on the Railway volume so follow-ups survive restarts.
-// threadId -> { guildId, askerId, question, createdAt, closedBy?, closedAt? }
+// threadId -> { guildId, askerId, question, createdAt, lastActivity, warnedAt?, closedBy?, closedAt? }
 const ANSWERS_FILE = path.join(DATA_DIR, 'answers.json');
 const answerThreads = readJsonFile(ANSWERS_FILE, null) || {};
 const saveAnswerThreads = () => writeJsonFile(ANSWERS_FILE, answerThreads);
@@ -92,7 +98,7 @@ async function openAnswerThread(member, sourceChannel, question, imageCount = 0)
             reason: `Question from ${member.user.tag}`
         });
 
-        answerThreads[thread.id] = { guildId: member.guild.id, askerId: member.id, question: (question || '').slice(0, 1000), createdAt: Date.now() };
+        answerThreads[thread.id] = { guildId: member.guild.id, askerId: member.id, question: (question || '').slice(0, 1000), createdAt: Date.now(), lastActivity: Date.now() };
         saveAnswerThreads();
         await thread.members.add(member.id).catch(() => {}); // puts the thread in their sidebar
         console.log(`🧵 Answer thread "${thread.name}" (${thread.id}) opened for ${member.user.tag}`);
@@ -186,19 +192,22 @@ function canCloseAnswerThread(member, threadId) {
     return answerThreads[threadId]?.askerId === member.id || isStaff(member);
 }
 
-// Locks and archives an answer thread. Returns { error } or { ok }.
+// Locks and archives an answer thread. `member` is null when the idle timer closes it. Returns { error } or { ok }.
 // Send any reply BEFORE calling this, because posting in an archived thread reopens it.
 async function closeAnswerThread(thread, member) {
+    const by = member ? member.user.tag : 'idle timer';
     try {
-        await thread.edit({ locked: true, archived: true, reason: `Answer thread closed by ${member.user.tag}` });
+        // Discord only lets you edit an archived thread if you unarchive it first
+        if (thread.archived) await thread.setArchived(false, 'Reopening to close it properly');
+        await thread.edit({ locked: true, archived: true, reason: `Answer thread closed by ${by}` });
     } catch (err) {
         console.error('Answer thread close error:', err);
         return { error: '⚠️ I couldn\'t close this thread. I need **Manage Threads** in this channel.' };
     }
     clearHistory(`answers:${thread.id}`);
-    answerThreads[thread.id] = { ...answerThreads[thread.id], closedBy: member.id, closedAt: Date.now() };
+    answerThreads[thread.id] = { ...answerThreads[thread.id], closedBy: member?.id || 'idle', closedAt: Date.now() };
     saveAnswerThreads();
-    console.log(`🔒 Answer thread ${thread.id} closed by ${member.user.tag}`);
+    console.log(`🔒 Answer thread ${thread.id} closed by ${by}`);
     return { ok: true };
 }
 
@@ -233,6 +242,70 @@ async function closeFromCommand(member, thread, respond) {
     const result = await closeAnswerThread(thread, member);
     if (result.error) await respond(result.error, true);
 }
+
+// ----------------------------------------------------
+// ⏰ IDLE TIMER
+// ----------------------------------------------------
+const IDLE_CLOSE_MS = ANSWER_THREAD_IDLE_CLOSE_MINUTES * 60 * 1000;
+const IDLE_WARN_MS = Math.min(ANSWER_THREAD_IDLE_WARN_MINUTES * 60 * 1000, IDLE_CLOSE_MS);
+const lastSaved = new Map(); // threadId -> when its activity was last written to disk
+
+// Any message from a person resets the thread's timer (saved at most once a minute per thread)
+client.on('messageCreate', (message) => {
+    const info = answerThreads[message.channelId];
+    if (!info || info.closedAt || message.author.bot) return;
+    info.lastActivity = Date.now();
+    if (info.warnedAt) delete info.warnedAt; // they're back, so the warning no longer applies
+    if (Date.now() - (lastSaved.get(message.channelId) || 0) > 60 * 1000) {
+        lastSaved.set(message.channelId, Date.now());
+        saveAnswerThreads();
+    }
+});
+
+async function checkIdleThreads() {
+    const now = Date.now();
+    for (const [threadId, info] of Object.entries(answerThreads)) {
+        if (info.closedAt) continue;
+        const idle = now - (info.lastActivity || info.createdAt || now);
+        const needsWarning = IDLE_WARN_MS > 0 && !info.warnedAt && idle >= IDLE_CLOSE_MS - IDLE_WARN_MS;
+        if (idle < IDLE_CLOSE_MS && !needsWarning) continue;
+
+        const thread = await client.channels.fetch(threadId).catch((err) => (err.code === 10003 ? 'gone' : null));
+        if (thread === 'gone') { // thread was deleted
+            delete answerThreads[threadId];
+            saveAnswerThreads();
+            continue;
+        }
+        if (!thread?.isThread?.()) continue; // couldn't reach it right now, try again next check
+        if (thread.locked) { // someone already locked it another way
+            answerThreads[threadId] = { ...info, closedBy: info.closedBy || 'locked', closedAt: now };
+            saveAnswerThreads();
+            continue;
+        }
+
+        if (idle >= IDLE_CLOSE_MS) {
+            if (!thread.archived) {
+                await thread.send({ content: `⏰ **Closed after ${formatDuration(IDLE_CLOSE_MS)} with no activity.** Ask me again any time with \`/ask\`, \`!ask\`, or an @mention.`, allowedMentions: { parse: [] } }).catch(() => {});
+            }
+            await closeAnswerThread(thread, null);
+        } else if (needsWarning && !thread.archived) {
+            await thread.send({ content: `⏳ This thread will close in **${formatDuration(Math.ceil((IDLE_CLOSE_MS - idle) / 60000) * 60000)}** if it stays quiet. Send any message to keep it open, or press ✅ Done if you're finished.`, allowedMentions: { parse: [] } }).catch(() => {});
+            answerThreads[threadId] = { ...answerThreads[threadId], warnedAt: now };
+            saveAnswerThreads();
+        }
+    }
+}
+
+let idleChecking = false;
+client.once('clientReady', () => {
+    if (IDLE_CLOSE_MS <= 0) return;
+    setInterval(async () => {
+        if (idleChecking) return; // a slow check is still running
+        idleChecking = true;
+        try { await checkIdleThreads(); } catch (err) { console.error('Answer thread idle check error:', err); }
+        finally { idleChecking = false; }
+    }, IDLE_CHECK_EVERY_MS).unref();
+});
 
 // Forget the thread once it's deleted
 client.on('threadDelete', (thread) => {

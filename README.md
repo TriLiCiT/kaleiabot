@@ -73,7 +73,8 @@ Type `/` in Discord to see every slash command. In the tables below, `<angle bra
 | `/forget` | `!forget` | Clears Kaleia's memory of your conversation in the current channel (or the whole answer thread). |
 
 - **Answer threads:** in a server, every `/ask`, `!ask`, `!search`, or @mention opens its own thread in **#kaleia-answers** (created automatically). Kaleia leaves a 🧵 link where you asked, pings you with the answer inside the thread, and keeps answering follow-ups there with no @mention needed. Anyone can join in; she skips `!` commands and messages aimed at someone else (an @mention or reply to another person). Turn it off with `ASK_IN_THREADS` (see [Configuration](#configuration)).
-- **Closing a thread:** when you're finished, press **✅ Done, close thread** under Kaleia's first answer, or use `/done` / `!done` in the thread. Only the person who asked (or staff) can close it. Kaleia posts a closing note, then locks and archives the thread and forgets its conversation. Staff can reopen one with `/thread unlock`. Unclosed threads still auto-archive after 24 quiet hours.
+- **Closing a thread:** when you're finished, press **✅ Done, close thread** under Kaleia's first answer, or use `/done` / `!done` in the thread. Only the person who asked (or staff) can close it. Kaleia posts a closing note, then locks and archives the thread and forgets its conversation. Staff can reopen one with `/thread unlock`.
+- **Idle timer:** a question thread with no messages from people for **1 hour** closes itself the same way (locked + archived). Kaleia posts a heads-up **10 minutes** before, and any message resets the timer. Timers are saved, so they survive restarts. Change or turn off with `ANSWER_THREAD_IDLE_CLOSE_MINUTES` / `ANSWER_THREAD_IDLE_WARN_MINUTES`.
 
 - **Memory:** Kaleia remembers the last 5 exchanges per person, per channel. In an answer thread, everyone shares one memory so she follows the whole thread. It resets after 30 idle minutes or when the bot restarts.
 - **Images:** PNG, JPEG, WEBP, or HEIC, up to 10 MB, up to 3 per question. Attach an image with no text and she'll describe it.
@@ -426,6 +427,7 @@ Settings are constants at the top of each feature's file in `src/`:
 | `ASK_COOLDOWN_MS` | `ai.js` | `5000` | Time between AI questions per person. |
 | `MAX_HISTORY_MESSAGES` / `HISTORY_TTL_MS` | `ai.js` | `10` / 30 min | How much conversation Kaleia remembers and for how long. |
 | `ASK_IN_THREADS` | `answers.js` | `true` | Questions open a thread in the answers channel. `false` answers in the same channel instead. |
+| `ANSWER_THREAD_IDLE_CLOSE_MINUTES` / `ANSWER_THREAD_IDLE_WARN_MINUTES` | `answers.js` | `60` / `10` | Close a question thread after this many quiet minutes (`0` = never), and how early to warn first (`0` = no warning). |
 | `ANSWERS_CHANNEL_NAME` / `ANSWER_THREAD_ARCHIVE_MINUTES` | `answers.js` | `kaleia-answers` / 1440 | Where answer threads go (created if missing) and when idle threads auto-archive. |
 | `ASK_KALEIA_PRIVATE` | `askKaleia.js` | `true` | Right-click answers are only visible to the person who clicked. |
 | `DEFAULT_WEATHER_LOCATIONS` / `WEATHER_TIMEOUT_MS` | `weather.js` | a list of cities / 10 s | Cities shown by `/weather` with no location, and how long to wait for the weather service. |
@@ -504,7 +506,7 @@ src/
 | `userData.json` | XP, levels, coin balances, daily-claim times, and streaks | Railway volume (or the project folder, next to `index.js`, locally) |
 | `reminders.json` | Pending reminders | Same folder as above |
 | `threads.json` | Who asked Kaleia to create each thread | Same folder as above |
-| `answers.json` | Which threads are answer threads, who asked, and the question | Same folder as above |
+| `answers.json` | Which threads are answer threads, who asked, the question, last activity (for the idle timer), and who closed them | Same folder as above |
 | `warnings.json` | Moderation warnings, per server | Same folder as above |
 | `birthdays.json` | Saved birthdays and the last announcement date | Same folder as above |
 | `tickets.json` | Open support tickets (thread, card, who claimed it) and members blocked from tickets | Same folder as above |
