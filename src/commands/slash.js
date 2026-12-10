@@ -19,7 +19,7 @@ const { DEFAULT_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = r
 const { threadSubcommands } = require('../threads');
 const { ROLE_BUTTON_PREFIX, handleRoleButton, roleSubcommands } = require('../roles');
 const { isStaff } = require('../staff');
-const { SUGGESTION_BUTTON_PREFIX, createSuggestion, handleSuggestionButton, reviewSuggestion } = require('../suggestions');
+const { SUGGESTION_BUTTON_PREFIX, createSuggestion, handleSuggestionButton, reviewSuggestion, suggestionVotes } = require('../suggestions');
 const { TICKET_BUTTON_PREFIX, blockFromTickets, closeTicket, handleTicketButton, openTicketsText, replyToTicket, ticketUserForThread, unblockFromTickets } = require('../tickets');
 const { EPHEMERAL, parseDuration, splitMessage } = require('../utils');
 const { DEFAULT_WEATHER_LOCATIONS, getWeather } = require('../weather');
@@ -615,11 +615,17 @@ Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
 
     async suggestion(interaction) {
         if (!isStaff(interaction.member)) {
-            return interaction.reply({ content: '❌ Only staff can review suggestions.', flags: EPHEMERAL });
+            return interaction.reply({ content: '❌ Only staff can review suggestions or see who voted.', flags: EPHEMERAL });
         }
-        const status = { approve: 'approved', deny: 'denied', consider: 'considering' }[interaction.options.getSubcommand()];
+        const sub = interaction.options.getSubcommand();
+        const number = interaction.options.getInteger('number', true);
+        if (sub === 'votes') {
+            const result = suggestionVotes(interaction.guild, number);
+            return interaction.reply({ ...(result.error ? { content: result.error } : { embeds: [result.embed] }), allowedMentions: { parse: [] }, flags: EPHEMERAL });
+        }
+        const status = { approve: 'approved', deny: 'denied', consider: 'considering' }[sub];
         await interaction.deferReply({ flags: EPHEMERAL });
-        const result = await reviewSuggestion(interaction.user, interaction.guild, interaction.options.getInteger('number', true), status, interaction.options.getString('reason'));
+        const result = await reviewSuggestion(interaction.user, interaction.guild, number, status, interaction.options.getString('reason'));
         return interaction.editReply({ content: result.error || result.text, allowedMentions: { parse: [] } });
     },
 

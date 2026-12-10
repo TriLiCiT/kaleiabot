@@ -51,7 +51,7 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 🧵 **Threads** | Create, edit, archive, lock, and manage threads, including private ones. |
 | 🎫 **Support tickets** | Members DM the bot (text and attachments). Staff roles get pinged, and each person gets their own ticket thread with Claim / Close buttons, transcripts on close, and blocking for abusers. |
 | 🎭 **Role pickers** | Staff post a message with role buttons, and members click to give themselves roles. Supports "pick one" panels. |
-| 💡 **Suggestions** | `/suggest` posts an idea with 👍/👎 vote buttons and a discussion thread. Staff approve, deny, or mark it under consideration, and the author gets a DM. |
+| 💡 **Suggestions** | `/suggest` posts an idea with 👍/👎 vote buttons and a discussion thread. Every vote is logged, the author gets a DM about new votes, and staff approve, deny, or mark it under consideration. |
 | 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
 | 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
@@ -250,10 +250,13 @@ Staff with **Manage Roles** post a message with buttons. Members click a button 
 | `/suggestion approve number [reason]` | *(slash only, staff)* | Mark it ✅ Approved. Voting closes. |
 | `/suggestion deny number [reason]` | *(slash only, staff)* | Mark it ❌ Denied. Voting closes. |
 | `/suggestion consider number [reason]` | *(slash only, staff)* | Mark it 🤔 Under consideration. Voting stays open. |
+| `/suggestion votes number` | *(slash only, staff)* | See everyone who voted 👍 and 👎. Only you see the list. |
 
 - Each suggestion gets a number (#1, #2, …) shown on its message. Staff use that number to review it.
-- **Voting:** click 👍 or 👎 to vote, click the other one to switch, and click the same one again to take your vote back. The buttons show the live counts, and you get a private confirmation.
-- The author gets a **DM** whenever staff review their suggestion, including the staff note.
+- **Voting:** click 👍 or 👎 to vote, click the other one to switch, and click the same one again to take your vote back. The buttons show the live counts, and you get a private confirmation. Changing your vote on the same suggestion has a 3-second cooldown.
+- **Votes aren't anonymous.** Every vote (new, switched, or taken back) is logged in **#kaleia-modlog** with who voted, which way, and the new totals. Staff can list every voter with `/suggestion votes`, and the confirmation tells voters that staff (and the author, if vote DMs name voters) can see their vote.
+- **Vote DMs:** the author gets a DM about new votes on their suggestion, naming who voted. To keep DMs quiet, Kaleia waits a minute after the first vote and sends one DM for everything in that minute. Votes taken back before it sends are left out, and the author's own votes never trigger a DM.
+- The author also gets a **DM** whenever staff review their suggestion, including the staff note.
 - **#suggestions** is created automatically if it's missing. Everyone can read it and vote, but only Kaleia posts there. Discussion happens in each suggestion's thread.
 - One suggestion per person every 5 minutes, 10-1000 characters. Saved in `suggestions.json`.
 
@@ -289,10 +292,11 @@ const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
 | `/ticket list` | *(slash only)* | Staff role or Manage Messages | Every open ticket with its thread, who claimed it, and who's blocked. |
 | `/ticket block [user] [reason]` / `/ticket unblock [user]` | *(slash only)* | Staff role or Manage Messages | Stop (or allow again) someone opening support tickets. Blocking closes their open ticket. Logged in the mod log. |
 | `/suggestion approve\|deny\|consider number [reason]` | *(slash only)* | Staff role or Manage Messages | Review a suggestion (see [Suggestions](#-suggestions)). |
+| `/suggestion votes number` | *(slash only)* | Staff role or Manage Messages | See who voted 👍 and 👎 on a suggestion. |
 | `/say message [channel]` | `!say [#channel] <message>` | Manage Messages | Post a message as the bot. Type `\n` for a new line in `/say`. |
 
 **Moderation details**
-- **Mod log:** every warn, timeout, kick, ban, unban, clear, and ticket block is posted to **#kaleia-modlog**. Support tickets live there too, each in its own thread. Kaleia creates the channel the first time it's needed, hidden from everyone except the **staff roles**, and on startup she gives the staff roles access to an existing mod log if they're missing it (this needs **Manage Roles**).
+- **Mod log:** every warn, timeout, kick, ban, unban, clear, ticket block, and suggestion vote is posted to **#kaleia-modlog**. Support tickets live there too, each in its own thread. Kaleia creates the channel the first time it's needed, hidden from everyone except the **staff roles**, and on startup she gives the staff roles access to an existing mod log if they're missing it (this needs **Manage Roles**).
 - **Automatic timeouts:** every 3rd warning times the member out for 1 hour (`WARN_AUTO_TIMEOUT_EVERY`, `WARN_AUTO_TIMEOUT_MS`; set the first to `0` to turn it off).
 - **Role checks:** mods can't act on themselves, the server owner, Kaleia, or anyone whose highest role is the same as or above their own. Kaleia's role also has to be above the target's.
 - **DM notices:** warned, timed-out, kicked, and banned members get a DM with the reason. The mod is told if their DMs are closed.
@@ -450,6 +454,10 @@ Settings are constants at the top of each feature's file in `src/`:
 | `SUGGESTIONS_CHANNEL_NAME` | `suggestions.js` | `suggestions` | Where suggestions are posted (created if missing). |
 | `SUGGESTION_COOLDOWN_MS` / `SUGGESTION_MIN_LENGTH` / `SUGGESTION_MAX_LENGTH` | `suggestions.js` | 5 min / 10 / 1000 | Suggestion limits. |
 | `SUGGESTION_THREADS` | `suggestions.js` | `true` | Open a discussion thread on every suggestion. |
+| `SUGGESTION_LOG_VOTES` | `suggestions.js` | `true` | Log every vote (who, 👍 / 👎, new totals) in the mod log. |
+| `SUGGESTION_NOTIFY_AUTHOR` / `SUGGESTION_NOTIFY_NAMES` | `suggestions.js` | `true` / `true` | DM the author about new votes, and name the voters in that DM (`false` = only how many). |
+| `SUGGESTION_NOTIFY_DELAY_MS` | `suggestions.js` | 1 min | How long votes are collected before the author's one combined DM (`0` = a DM per vote). |
+| `SUGGESTION_VOTE_COOLDOWN_MS` | `suggestions.js` | 3 s | Time between vote clicks per person on the same suggestion. |
 | `MAX_ROLE_BUTTONS` / `DANGEROUS_PERMISSIONS` | `roles.js` | 25 / staff permissions | Role-picker size limit, and which permissions block a role from being a button role. |
 | `WELCOME_CHANNEL_NAME` | `welcome.js` | `welcome` | Where new members are welcomed when their DMs are closed (falls back to the system channel). |
 | `BIRTHDAY_CHANNEL_NAME` | `birthdays.js` | `birthdays` | Where birthdays are announced (falls back to the system channel). |
