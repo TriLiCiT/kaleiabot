@@ -15,3 +15,7 @@ warnings.json
 birthdays.json
 tickets.json
 suggestions.json
+
+# Windows "downloaded from the internet" tags. Copying files from Windows into WSL turns them into
+# real files with ':' in the name, and Windows can't check those out (the clone fails).
+*:Zone.Identifier
