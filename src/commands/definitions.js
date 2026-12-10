@@ -336,17 +336,25 @@ const slashCommands = [
     },
     {
         name: 'suggestion',
-        description: 'Staff: approve, deny, or consider a suggestion',
+        description: 'Staff: review a suggestion, or see who voted on it',
         defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
-        options: ['approve', 'deny', 'consider'].map(name => ({
-            type: Opt.Subcommand,
-            name,
-            description: `${name[0].toUpperCase()}${name.slice(1)} a suggestion (the author gets a DM)`,
-            options: [
-                { name: 'number', description: 'The suggestion number (#)', type: Opt.Integer, required: true, minValue: 1 },
-                { name: 'reason', description: 'A note shown on the suggestion and sent to the author', type: Opt.String, maxLength: 500 }
-            ]
-        }))
+        options: [
+            ...['approve', 'deny', 'consider'].map(name => ({
+                type: Opt.Subcommand,
+                name,
+                description: `${name[0].toUpperCase()}${name.slice(1)} a suggestion (the author gets a DM)`,
+                options: [
+                    { name: 'number', description: 'The suggestion number (#)', type: Opt.Integer, required: true, minValue: 1 },
+                    { name: 'reason', description: 'A note shown on the suggestion and sent to the author', type: Opt.String, maxLength: 500 }
+                ]
+            })),
+            {
+                type: Opt.Subcommand,
+                name: 'votes',
+                description: 'See everyone who voted for and against a suggestion (only you see the list)',
+                options: [{ name: 'number', description: 'The suggestion number (#)', type: Opt.Integer, required: true, minValue: 1 }]
+            }
+        ]
     },
     {
         name: 'roles',

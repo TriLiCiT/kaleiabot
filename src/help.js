@@ -1,6 +1,7 @@
 // The /help and !help embed
 const { ANSWERS_CHANNEL_NAME, ANSWER_THREAD_IDLE_CLOSE_MINUTES } = require('./answers');
 const { BIRTHDAY_COINS } = require('./birthdays');
+const { SUGGESTION_NOTIFY_AUTHOR, VOTES_VISIBLE_TO } = require('./suggestions');
 const { formatDuration } = require('./utils');
 
 // Builds the !about / !help / /help embed.
@@ -49,7 +50,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '💡 Suggestions',
-                value: '• `/suggest <idea>` or `!suggest <idea>` - Posts your idea to **#suggestions** with 👍 / 👎 vote buttons and a discussion thread\n• You get a DM when staff approve, deny, or consider it'
+                value: `• \`/suggest <idea>\` or \`!suggest <idea>\` - Posts your idea to **#suggestions** with 👍 / 👎 vote buttons and a discussion thread\n• You get a DM when ${SUGGESTION_NOTIFY_AUTHOR ? 'people vote on it, and when ' : ''}staff approve, deny, or consider it\n• Votes aren't anonymous: ${VOTES_VISIBLE_TO.toLowerCase()} can see who voted`
             },
             {
                 name: '🎭 Roles & Threads',
@@ -65,7 +66,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🛡️ Staff & Moderation',
-                value: '• `/warn` | `/warnings` | `/clearwarnings` - Every 3rd warning = 1h timeout\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban` | `/clear <1-99>` | `/say`\n• `/reply` | `/ticket close|list|block|unblock` - Support tickets (or the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider` - Review suggestions\n• `/roles create|add|remove` - Build role pickers\n• Everything is logged in **#kaleia-modlog**'
+                value: '• `/warn` | `/warnings` | `/clearwarnings` - Every 3rd warning = 1h timeout\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban` | `/clear <1-99>` | `/say`\n• `/reply` | `/ticket close|list|block|unblock` - Support tickets (or the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider|votes` - Review suggestions or see who voted\n• `/roles create|add|remove` - Build role pickers\n• Everything is logged in **#kaleia-modlog**'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }
