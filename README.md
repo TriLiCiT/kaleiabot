@@ -25,6 +25,7 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
   - [Staff roles](#-staff-roles)
   - [Staff & moderation](#-staff--moderation)
   - [DMs & support tickets](#-dms--support-tickets)
+  - [Automation](#️-automation)
 - [How the features work](#how-the-features-work)
 - [Setup](#setup)
 - [Deploying to Railway](#deploying-to-railway)
@@ -55,6 +56,10 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 🛡️ **Moderation** | Warnings with automatic timeouts, timeouts, kicks, bans, bulk delete, and a private mod log of every action and support ticket. |
 | 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
+| 🛡️ **AutoMod** | One command sets up Discord's own AutoMod (invite links, Nitro scams, mention spam, slurs, your own word list). Kaleia adds a spam check (repeats and floods) and raid alerts with a Pause invites button. |
+| 📅 **Scheduled posts** | Post a message, the leaderboard, trivia, an AI recap of the server, or the weather, once or on repeat. |
+| 📡 **Feeds** | Announce new YouTube videos and Twitch streams in a channel, with an optional role ping. |
+| 💬 **Auto-responders** | Kaleia replies automatically when someone says a trigger word or phrase. |
 | 👋 **Welcome** | New members get a private welcome DM with a quick guide. If their DMs are closed, Kaleia welcomes them in **#welcome** instead. |
 
 ---
@@ -330,6 +335,74 @@ const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
 - Slash commands that work in DMs: `/ask`, `/forget`, `/rank`, `/balance`, `/weather`, `/help`, `/remind`, `/reminders`, `/cancelreminder`.
 - New members receive a **welcome DM** explaining how to use the bot. If their DMs are closed, the welcome is posted in **#welcome** with a ping instead (or the server's system channel if there's no #welcome). Bots and apps that join are skipped.
 
+### ⚙️ Automation
+
+All four automation commands are for staff (a staff role or **Manage Messages**). Replies are private.
+
+**🛡️ AutoMod**
+
+| Slash command | What it does |
+| --- | --- |
+| `/automod setup [block_swearing] [spam_check] [raid_alerts]` | Turn AutoMod on, or change its options (run it again any time). |
+| `/automod status` | See which rules are on and the blocked-word list (as spoilers). |
+| `/automod off` | Pause everything. Settings and blocked words are kept, and `/automod setup` turns it all back on. |
+| `/automod block words` / `/automod unblock words` | Add or remove blocked words and phrases, separated by commas. A plain word blocks only that word; `*word*` also catches longer words that contain it. |
+
+`/automod setup` creates these **Discord AutoMod** rules (named `Kaleia · …` in **Server Settings → AutoMod**). Discord runs them, so they block messages before anyone sees them, even while Kaleia is offline:
+- **Invite links & scams:** invites to other servers (your own vanity invite is allowed) and free-Nitro scam phrases.
+- **Mention spam:** 5+ mentions in one message is blocked and the sender gets a 10-minute timeout. Discord's mention-raid protection is on too.
+- **Spam:** Discord's own spam detection.
+- **Harmful words:** Discord's slur and sexual-content lists, plus swearing if you set `block_swearing:True`.
+- **Blocked words:** your list, once you add a word.
+
+Every rule sends an alert to **#kaleia-modlog**, and the staff roles are exempt. Discord allows one Spam, one Mention spam, and one word-list preset rule per server, so if the server already has its own, setup leaves it alone and says so. Running setup again keeps any exempt roles or channels you added in Server Settings.
+
+Kaleia's own checks (while AutoMod is on):
+- **Spam check:** the same message 5 times in a minute, or 8 messages in 5 seconds, gets the messages deleted, a 10-minute timeout, and a DM to the member. Staff are never checked.
+- **Raid alerts:** 10+ joins in a minute pings the staff roles in the mod log with the list of new members and their account ages. The alert has a **⏸️ Pause invites** button (needs **Manage Server**) that stops new joins until someone presses **▶️ Resume invites**.
+
+**📅 Scheduled posts**
+
+| Slash command | What it posts | Repeats by default |
+| --- | --- | --- |
+| `/schedule message time [text]` | Your own message. Leave `text` out to get a bigger box for a long message. | Once |
+| `/schedule leaderboard time` | Top levels, top coins, and who earned the most XP since the last post. | Every Sunday |
+| `/schedule trivia time [topic] [difficulty]` | A trivia question that stays open for 60 minutes and pays double coins. | Every day |
+| `/schedule recap time [from]` | An AI recap of what people talked about since the last recap. | Every Sunday |
+| `/schedule weather time [location]` | The weather for one place, or the server's usual cities. | Every day |
+
+Every kind also takes:
+- `repeat`: once, every day, every weekday, every week, or every month.
+- `day`: a day of the week.
+- `date`: `12/25`, `2026-12-25`, or `tomorrow` for a one-time post, or the day of the month, like `15`, for a monthly one.
+- `channel` and `ping`: where to post, and a role to ping.
+
+Times are Central Time (`SCHEDULE_TIMEZONE`), daylight saving included. `/schedule list` shows everything with its next post time, `/schedule remove id` deletes one, and `/schedule run id` posts one right now so you can check it.
+
+- **Recaps never leak private channels.** A recap only reads text channels that everyone who can see the post's channel can also see, and skips NSFW channels. Recaps send message text to Gemini, like `/summarize`.
+- **Pings follow Discord's rules:** pinging `@everyone` or a role that isn't pingable needs the **Mention Everyone** permission.
+- **Downtime:** after a restart, anything that came due in the last hour still posts. Older posts are skipped and noted in the mod log, so nothing shows up days late. If a post's channel is deleted, the schedule is removed and noted there too.
+
+**📡 Feeds**
+
+| Slash command | What it does |
+| --- | --- |
+| `/feed youtube creator [post_in] [ping] [message]` | Announce new uploads from a YouTube channel (`@handle` or a channel link). Checked every 10 minutes. |
+| `/feed twitch streamer [post_in] [ping] [message]` | Announce when a Twitch streamer goes live. Checked every 2 minutes. |
+| `/feed list` / `/feed remove id` | See or stop feeds. |
+| `/feed test id` | Post a sample announcement (without the ping) to see how it looks. |
+
+A custom `message` can use `{name}`, `{title}`, `{link}`, and for Twitch `{game}` (type `\n` for a new line). Only new videos and streams are announced, never the backlog. YouTube needs no setup. **Twitch needs a free Twitch app:** register one at <https://dev.twitch.tv/console/apps> (OAuth redirect `http://localhost`) and add its **Client ID** and **Client Secret** to the bot's environment as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` (on Railway: **Variables**). Never put them in the code.
+
+**💬 Auto-responders**
+
+| Slash command | What it does |
+| --- | --- |
+| `/autoresponder add trigger [reply] [match] [channel]` | Reply automatically when a message contains the trigger (as a whole word), is exactly the trigger, or starts with it. Leave `reply` out for a bigger box. Use `{user}`, `{server}`, and `{channel}` in the reply. |
+| `/autoresponder list` / `/autoresponder remove id` | See (with how often each fired) or delete auto-replies. |
+
+Each auto-reply fires at most once every 30 seconds per channel, never pings anyone except the person when you use `{user}`, and ignores bots, `!` commands, messages to Kaleia, and answer threads.
+
 ---
 
 ## How the features work
@@ -338,13 +411,13 @@ const STAFF_ROLE_NAMES = ['{DnS}SysAdmin', '{DnS}Admin'];
 
 **Gemini requests.** All AI features go through one helper that builds the request (images first, then text), applies Kaleia's system prompt, optionally enables Google Search grounding, and attaches the remembered conversation. AI replies are never allowed to ping `@everyone`, `@here`, or roles.
 
-**Ping protection.** The bot's default for every message is "user pings only", so text people type (an `!8ball` question, a `!weather` location, a trivia topic) can never make Kaleia ping `@everyone`, `@here`, or a role, even if she has Administrator. Only `/say`/`!say` can, and only for staff who have the **Mention Everyone** permission themselves.
+**Ping protection.** The bot's default for every message is "user pings only", so text people type (an `!8ball` question, a `!weather` location, a trivia topic) can never make Kaleia ping `@everyone`, `@here`, or a role, even if she has Administrator. Only `/say`/`!say`, scheduled posts, and feeds can, and only for staff who have the **Mention Everyone** permission themselves.
 
-**Buttons.** Blackjack buttons are handled by the message that started the hand. Role-picker, ticket, and suggestion buttons are handled globally by their ID, so they work on old messages and after restarts.
+**Buttons.** Blackjack buttons are handled by the message that started the hand. Role-picker, ticket, suggestion, and raid-alert buttons are handled globally by their ID, so they work on old messages and after restarts.
 
 **Slash commands and right-click actions** are registered globally every time the bot starts. The first time, they can take a little while to appear in Discord. `!` commands keep working alongside them.
 
-**Persistence.** Economy data, reminders, threads, warnings, birthdays, tickets, and suggestions are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
+**Persistence.** Economy data, reminders, threads, warnings, birthdays, tickets, suggestions, and the automation settings (AutoMod, schedules, feeds, auto-responders) are written to JSON files so a restart doesn't lose them (see [Data storage](#data-storage)). Gemini conversation memory is deliberately kept in memory only.
 
 ---
 
@@ -369,6 +442,9 @@ Built against discord.js 14.x, `@google/genai` 2.x, and dotenv 17.x.
 ```env
 DISCORD_TOKEN=your-discord-bot-token
 GEMINI_API_KEY=your-gemini-api-key
+# Optional, only for /feed twitch (see Automation → Feeds)
+TWITCH_CLIENT_ID=your-twitch-client-id
+TWITCH_CLIENT_SECRET=your-twitch-client-secret
 ```
 
 Never commit this file. It belongs in `.gitignore`.
@@ -385,9 +461,10 @@ Never commit this file. It belongs in `.gitignore`.
 
 - View Channels, Send Messages, Read Message History
 - Embed Links, Add Reactions (polls)
-- Manage Messages (`/clear`)
+- Manage Messages (`/clear`, and deleting spam)
+- Manage Server (`/automod` sets up Discord's AutoMod rules, and the raid alert's Pause invites button)
 - Attach Files (copies ticket attachments)
-- Kick Members, Ban Members, Moderate Members (moderation commands)
+- Kick Members, Ban Members, Moderate Members (moderation commands and AutoMod timeouts)
 - Manage Roles (role pickers, and giving the staff roles access to the mod log; Kaleia's role must be above the roles she hands out)
 - Mention Everyone (only needed to ping staff roles that aren't set as mentionable)
 - Create Public Threads, Create Private Threads, Send Messages in Threads, Manage Threads (threads, ticket threads, and suggestion threads)
@@ -401,7 +478,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 51 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 55 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -410,12 +487,12 @@ On startup you should see the bot log in and a message like `✅ Registered 51 s
 Kaleia is a long-running process holding a WebSocket connection to Discord, so she needs a host that stays on 24/7.
 
 1. Push this repo to GitHub and create a Railway project from it. Railway redeploys on every push to the connected branch.
-2. In the service's **Variables** tab, add `DISCORD_TOKEN` and `GEMINI_API_KEY`.
+2. In the service's **Variables** tab, add `DISCORD_TOKEN` and `GEMINI_API_KEY` (plus `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` if you want Twitch feeds).
 3. **Attach a volume** so data survives redeploys: right-click the project canvas → **Volume** → connect it to the bot service → mount path `/data`. Railway then provides `RAILWAY_VOLUME_MOUNT_PATH` automatically, and the bot saves its data there.
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 51 slash commands`.
+Check the deploy logs for the login message and `Registered 55 slash commands`.
 
 ---
 
@@ -465,6 +542,18 @@ Settings are constants at the top of each feature's file in `src/`:
 | `BIRTHDAY_COINS` | `birthdays.js` | `500` | Birthday bonus, paid once per year. |
 | `MAX_REMINDERS_PER_USER`, `MIN_REMINDER_MS`, `MAX_REMINDER_MS` | `reminders.js` | 10 / 30 s / 90 d | Reminder limits. |
 | `AUTO_JOIN_NEW_THREADS` | `threads.js` | `true` | Kaleia joins new threads automatically. |
+| `MENTION_LIMIT` / `MENTION_TIMEOUT_SECONDS` | `automod.js` | `5` / 10 min | Mentions allowed in one message, and the timeout for going over. |
+| `DUPLICATE_LIMIT` / `DUPLICATE_WINDOW_MS`, `FLOOD_LIMIT` / `FLOOD_WINDOW_MS` | `automod.js` | 5 in 60 s, 8 in 5 s | What the spam check counts as spam. |
+| `SPAM_TIMEOUT_MS` | `automod.js` | 10 min | Timeout for spamming. |
+| `RAID_JOIN_LIMIT` / `RAID_WINDOW_MS` / `RAID_ALERT_COOLDOWN_MS` | `automod.js` | 10 in 60 s / 10 min | What counts as a raid, and the gap between alerts. |
+| `SCAM_PHRASES` | `automod.js` | a short list | Phrases the invite & scam rule blocks. |
+| `SCHEDULE_TIMEZONE` | `scheduler.js` | `America/Chicago` | The timezone for `/schedule` times. |
+| `SCHEDULE_LATE_GRACE_MS` / `MAX_SCHEDULES_PER_SERVER` | `scheduler.js` | 1 hour / 50 | How late a post can still go out after downtime, and the schedule limit. |
+| `SCHEDULED_TRIVIA_MINUTES` / `SCHEDULED_TRIVIA_REWARD_MULTIPLIER` | `autoContent.js` | `60` / `2` | How long scheduled trivia stays open and its coin bonus. |
+| `RECAP_MAX_CHANNELS` / `RECAP_MAX_MESSAGES_PER_CHANNEL` | `autoContent.js` | `15` / `300` | How much a recap reads. |
+| `YOUTUBE_CHECK_MS` / `TWITCH_CHECK_MS` | `feeds.js` | 10 min / 2 min | How often feeds are checked. |
+| `DEFAULT_TEMPLATES` / `MAX_FEEDS_PER_SERVER` | `feeds.js` | see file / 25 | The default announcements, and the feed limit. |
+| `AUTORESPONDER_COOLDOWN_MS` / `MAX_AUTORESPONDERS_PER_SERVER` | `autoResponders.js` | 30 s / 50 | Time between replies from one auto-responder per channel, and the limit. |
 
 **Making it your own.** A few strings mention the original owner and are worth changing: the system prompt, the support-ticket messages, the `/weather` help text, and the `/help` embed footer. Search the `src/` folder for `TriLiCiT` (for example `grep -rn TriLiCiT src/`).
 
@@ -494,6 +583,11 @@ src/
 ├── suggestions.js       /suggest with vote buttons + staff review
 ├── roles.js             button role pickers
 ├── weather.js           weather from wttr.in
+├── automod.js           /automod: Discord AutoMod rules, spam check, raid alerts
+├── scheduler.js         /schedule: times, repeats, and the posting loop
+├── autoContent.js       what scheduled posts say: leaderboard, trivia, recap, weather
+├── feeds.js             /feed: YouTube and Twitch announcements
+├── autoResponders.js    /autoresponder: replies to trigger words
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
@@ -519,6 +613,10 @@ src/
 | `birthdays.json` | Saved birthdays and the last announcement date | Same folder as above |
 | `tickets.json` | Open support tickets (thread, card, who claimed it) and members blocked from tickets | Same folder as above |
 | `suggestions.json` | Every suggestion, its votes, and its status | Same folder as above |
+| `automod.json` | AutoMod settings, blocked words, and the IDs of Kaleia's AutoMod rules, per server | Same folder as above |
+| `schedules.json` | Scheduled posts and when each one posts next | Same folder as above |
+| `feeds.json` | YouTube and Twitch feeds, and which videos and streams were already announced | Same folder as above |
+| `autoresponders.json` | Auto-responders and how often each fired | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
@@ -537,6 +635,10 @@ warnings.json
 birthdays.json
 tickets.json
 suggestions.json
+automod.json
+schedules.json
+feeds.json
+autoresponders.json
 ```
 
 These files change constantly while the bot runs, so keep them out of git. Otherwise `git pull` can conflict or overwrite live data. Consider backing up `userData.json` occasionally, since it holds your whole economy.
@@ -552,9 +654,12 @@ These files change constantly while the bot runs, so keep them out of git. Other
 - **Ticket staff replies go through `/reply` or `!reply`.** Typing normally in a ticket thread is staff-only chat and isn't sent to the member.
 - **Transcripts** read the last 2000 messages of a ticket. Tickets opened before the Claim/Close update don't have buttons, but `/ticket close` still works on them.
 - **Birthdays need the bot online at announcement time.** If the bot is down for the whole day, that day's announcement is skipped. If it comes back later the same day, it announces then.
+- **Scheduled trivia lives in memory.** If the bot restarts during the 60-minute round, that round ends without a winner.
+- **Feeds poll.** YouTube announcements can take up to 10 minutes (plus YouTube's own delay), and Twitch up to 2 minutes. Twitch feeds pause while `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` are missing.
+- **Recaps** read up to 300 messages from each of the 15 busiest channels, so a very busy week is recapped from its most recent part.
 - **Trivia and right-click actions use Gemini,** so each round or click is one API request. Cooldowns keep that in check.
 - **Google Search grounding:** Google's terms for grounding include displaying Search Suggestions, a widget a Discord bot can't render. The bot shows the searches and source links instead. Review Google's current terms if you use search beyond a personal server.
-- **Privacy:** `/summarize` and AI questions send message text to Google's Gemini API. Avoid using them in private channels.
+- **Privacy:** `/summarize`, scheduled recaps, and AI questions send message text to Google's Gemini API. Avoid using them in private channels.
 - **Unused intents:** the client also requests presence, voice-state, ban, moderation, and reaction intents that no current feature uses (the moderation commands work without them). They're safe to remove if you want a leaner setup.
 
 ---

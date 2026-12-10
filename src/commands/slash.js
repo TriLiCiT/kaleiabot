@@ -3,10 +3,13 @@ const { PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts } = require('../ai');
 const { ANSWER_CLOSE_BUTTON_PREFIX, aiHistoryKey, answerInThread, closeFromCommand, handleAnswerCloseButton, openAnswerThread, shouldUseAnswerThread } = require('../answers');
 const { handleAskModal, handleMessageContextMenu } = require('../askKaleia');
+const { AUTOMOD_BUTTON_PREFIX, automodSubcommands, handleAutomodButton } = require('../automod');
+const { AUTORESPONDER_MODAL_PREFIX, autoresponderSubcommands, handleAutoresponderModal } = require('../autoResponders');
 const { birthdaySubcommands } = require('../birthdays');
 const { client } = require('../client');
 const { slashCommands } = require('./definitions');
 const { buildRankEmbed, claimDaily, claimWeekly, dailyClaimEmbed, dailyCooldownMessage, doWork, giftCoins } = require('../economy');
+const { feedSubcommands } = require('../feeds');
 const { blackjackStartProblem, startBlackjack } = require('../games/blackjack');
 const { activeGuessGames, getGuessGame } = require('../games/guess');
 const { spinSlots } = require('../games/slots');
@@ -14,6 +17,7 @@ const { runTrivia, triviaStartProblem } = require('../games/trivia');
 const { buildAboutEmbed } = require('../help');
 const { banUser, clearWarnings, kickMember, logModAction, removeTimeout, sendAsBot, timeoutMember, unbanUser, warnMember, warningsText } = require('../moderation');
 const { addReminder, reminderProblem, removeReminders, userReminders } = require('../reminders');
+const { SCHEDULE_MODAL_PREFIX, handleScheduleModal, scheduleSubcommands } = require('../scheduler');
 const { initUser, saveData, userData } = require('../storage');
 const { DEFAULT_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = require('../summaries');
 const { threadSubcommands } = require('../threads');
@@ -665,8 +669,26 @@ Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
         await interaction.reply({ content: '🔒 Closing ticket…', flags: EPHEMERAL });
         const result = await closeTicket(userId, interaction.user, interaction.options.getString('reason'));
         await interaction.editReply({ content: result.error || result.text, allowedMentions: { parse: [] } }).catch(() => {});
-    }
+    },
+
+    // ----------------------------------------------------
+    // ⚙️ AUTOMATION (staff)
+    // ----------------------------------------------------
+    automod: staffOnly('change AutoMod', automodSubcommands),
+    schedule: staffOnly('schedule posts', scheduleSubcommands),
+    feed: staffOnly('manage feeds', feedSubcommands),
+    autoresponder: staffOnly('manage auto-responders', autoresponderSubcommands)
 };
+
+// A handler that checks for staff, then runs the subcommand from `subcommands`
+function staffOnly(what, subcommands) {
+    return (interaction) => {
+        if (!isStaff(interaction.member)) {
+            return interaction.reply({ content: `❌ Only staff can ${what}.`, flags: EPHEMERAL });
+        }
+        return subcommands[interaction.options.getSubcommand()](interaction);
+    };
+}
 
 // Registers (or updates) the slash commands with Discord every time the bot starts
 async function registerSlashCommands() {
@@ -692,6 +714,12 @@ client.on('interactionCreate', async (interaction) => {
         run = () => handleMessageContextMenu(interaction);
     } else if (interaction.isModalSubmit() && interaction.customId.startsWith('askkaleia:')) {
         run = () => handleAskModal(interaction);
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith(SCHEDULE_MODAL_PREFIX)) {
+        run = () => handleScheduleModal(interaction);
+    } else if (interaction.isModalSubmit() && interaction.customId.startsWith(AUTORESPONDER_MODAL_PREFIX)) {
+        run = () => handleAutoresponderModal(interaction);
+    } else if (interaction.isButton() && interaction.customId.startsWith(AUTOMOD_BUTTON_PREFIX)) {
+        run = () => handleAutomodButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(ROLE_BUTTON_PREFIX)) {
         run = () => handleRoleButton(interaction);
     } else if (interaction.isButton() && interaction.customId.startsWith(TICKET_BUTTON_PREFIX)) {

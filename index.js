@@ -6,9 +6,13 @@ require('dotenv').config({ path: path.join(__dirname, '.env') }); // load .env b
 const { startBirthdayLoop } = require('./src/birthdays');
 const { client } = require('./src/client');
 const { registerSlashCommands } = require('./src/commands/slash');
+const { startFeedLoop } = require('./src/feeds');
 const { startReminderLoop } = require('./src/reminders');
-require('./src/commands/prefix'); // registers the ! command / DM listener
-require('./src/welcome');         // welcomes new members (DM, or #welcome if their DMs are closed)
+const { startScheduler } = require('./src/scheduler');
+require('./src/commands/prefix');  // registers the ! command / DM listener
+require('./src/welcome');          // welcomes new members (DM, or #welcome if their DMs are closed)
+require('./src/automod');          // spam check and raid alerts (Discord's own AutoMod rules run on Discord's side)
+require('./src/autoResponders');   // replies to trigger words set with /autoresponder
 
 // --- GLOBAL ERROR HANDLERS ---
 // Keeps one bad promise/command from taking the whole bot down
@@ -28,6 +32,8 @@ client.once('clientReady', async () => {
     await registerSlashCommands();
     startReminderLoop();
     startBirthdayLoop();
+    startScheduler();
+    startFeedLoop();
 });
 
 // Login Bot

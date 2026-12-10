@@ -67,6 +67,10 @@ function buildAboutEmbed(user) {
             {
                 name: '🛡️ Staff & Moderation',
                 value: '• `/warn` | `/warnings` | `/clearwarnings` - Every 3rd warning = 1h timeout\n• `/timeout` | `/untimeout` | `/kick` | `/ban` | `/unban` | `/clear <1-99>` | `/say`\n• `/reply` | `/ticket close|list|block|unblock` - Support tickets (or the 🙋 Claim / 🔒 Close buttons)\n• `/suggestion approve|deny|consider|votes` - Review suggestions or see who voted\n• `/roles create|add|remove` - Build role pickers\n• Everything is logged in **#kaleia-modlog**'
+            },
+            {
+                name: '⚙️ Automation (staff)',
+                value: '• `/automod setup|status|off|block|unblock` - Blocks scam links, invites, slurs, mention spam, and your own word list. Also catches spam floods and raids\n• `/schedule message|leaderboard|trivia|recap|weather` - Post once or on repeat (`/schedule list|remove|run`)\n• `/feed youtube|twitch` - Announce new videos and live streams (`/feed list|remove|test`)\n• `/autoresponder add|list|remove` - Auto-replies to trigger words'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }

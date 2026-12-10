@@ -1,8 +1,11 @@
 // Slash command + right-click definitions sent to Discord on startup
 const { ApplicationCommandOptionType, ApplicationCommandType, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { ASK_ABOUT_MESSAGE, CONTEXT_ACTIONS } = require('../askKaleia');
+const { SCHEDULED_TRIVIA_MINUTES, SCHEDULED_TRIVIA_REWARD_MULTIPLIER } = require('../autoContent');
+const { MATCH_CHOICES } = require('../autoResponders');
 const { MONTH_NAMES } = require('../birthdays');
 const { TRIVIA_DIFFICULTIES } = require('../games/trivia');
+const { REPEAT_CHOICES, TIMEZONE_LABEL, WEEKDAYS } = require('../scheduler');
 const { THREAD_ARCHIVE_CHOICES } = require('../threads');
 
 // ====================================================
@@ -11,6 +14,42 @@ const { THREAD_ARCHIVE_CHOICES } = require('../threads');
 // The ! commands still work. These are the same features as / commands (type "/" in Discord).
 // Global slash commands can take a little while to appear the first time they're registered.
 const Opt = ApplicationCommandOptionType;
+const POST_CHANNEL_TYPES = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
+const SCHEDULE_DEFAULT_REPEAT = { message: 'once', leaderboard: 'every week (Sunday)', trivia: 'every day', recap: 'every week (Sunday)', weather: 'every day' };
+
+// /schedule <kind>: the time first (it's required), then the kind's own options, then the shared ones
+function scheduleSubcommand(name, description, extraOptions) {
+    return {
+        type: Opt.Subcommand,
+        name,
+        description,
+        options: [
+            { name: 'time', description: `Time of day to post, like 7pm, 7:30 PM, or 19:00 (${TIMEZONE_LABEL})`, type: Opt.String, required: true, maxLength: 20 },
+            ...extraOptions,
+            { name: 'repeat', description: `How often (default: ${SCHEDULE_DEFAULT_REPEAT[name]})`, type: Opt.String, choices: REPEAT_CHOICES },
+            { name: 'day', description: 'Day of the week, for weekly posts (or the next one, for a one-time post)', type: Opt.Integer, choices: WEEKDAYS.map((d, i) => ({ name: d, value: i })) },
+            { name: 'date', description: 'One-time: 12/25, 2026-12-25, or tomorrow. Monthly: the day number, like 15', type: Opt.String, maxLength: 20 },
+            { name: 'channel', description: 'Where to post (default: this channel)', type: Opt.Channel, channelTypes: POST_CHANNEL_TYPES },
+            { name: 'ping', description: 'A role to ping with each post (pick @everyone to ping everyone)', type: Opt.Role }
+        ]
+    };
+}
+
+// /feed youtube|twitch: who to follow, then where and how to announce
+function feedSubcommand(name, description, sourceOption) {
+    return {
+        type: Opt.Subcommand,
+        name,
+        description,
+        options: [
+            sourceOption,
+            { name: 'post_in', description: 'Where to announce (default: this channel)', type: Opt.Channel, channelTypes: POST_CHANNEL_TYPES },
+            { name: 'ping', description: 'A role to ping with each announcement', type: Opt.Role },
+            { name: 'message', description: 'Your own announcement. Use {name}, {title}, {link}' + (name === 'twitch' ? ', {game}' : '') + '. \\n = new line', type: Opt.String, maxLength: 500 }
+        ]
+    };
+}
+
 const THREAD_OPTION = {
     name: 'thread',
     description: "Which thread (default: the one you're in)",
@@ -428,6 +467,122 @@ const slashCommands = [
                 name: 'unblock',
                 description: 'Let someone open support tickets again',
                 options: [{ name: 'user', description: 'Who to unblock', type: Opt.User }]
+            }
+        ]
+    },
+
+    // ----------------------------------------------------
+    // ⚙️ AUTOMATION (staff)
+    // ----------------------------------------------------
+    {
+        name: 'automod',
+        description: 'Staff: block spam, scam links, slurs, and raids automatically',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            {
+                type: Opt.Subcommand,
+                name: 'setup',
+                description: 'Turn AutoMod on (or update it). Run it again any time to change the options',
+                options: [
+                    { name: 'block_swearing', description: 'Also block common swear words (default: no)', type: Opt.Boolean },
+                    { name: 'spam_check', description: 'Delete repeated or flooded messages and time out the sender (default: yes)', type: Opt.Boolean },
+                    { name: 'raid_alerts', description: 'Ping staff when lots of people join at once (default: yes)', type: Opt.Boolean }
+                ]
+            },
+            { type: Opt.Subcommand, name: 'status', description: 'See what AutoMod is blocking right now' },
+            { type: Opt.Subcommand, name: 'off', description: 'Turn AutoMod off (your settings and blocked words are kept)' },
+            {
+                type: Opt.Subcommand,
+                name: 'block',
+                description: 'Block words or phrases',
+                options: [{ name: 'words', description: 'Separate with commas. A word blocks only that word; *word* also catches longer ones', type: Opt.String, required: true, maxLength: 1000 }]
+            },
+            {
+                type: Opt.Subcommand,
+                name: 'unblock',
+                description: 'Take words or phrases off the blocked list',
+                options: [{ name: 'words', description: 'Separate with commas', type: Opt.String, required: true, maxLength: 1000 }]
+            }
+        ]
+    },
+    {
+        name: 'schedule',
+        description: 'Staff: post messages, leaderboards, trivia, recaps, or weather on a schedule',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            scheduleSubcommand('message', 'Post your own message at a set time', [
+                { name: 'text', description: 'What to post (type \\n for a new line). Leave it out to get a bigger text box', type: Opt.String, maxLength: 1900 }
+            ]),
+            scheduleSubcommand('leaderboard', 'Post the level and coin leaderboard', []),
+            scheduleSubcommand('trivia', `Post a trivia question that stays open ${SCHEDULED_TRIVIA_MINUTES} minutes, for ${SCHEDULED_TRIVIA_REWARD_MULTIPLIER}x coins`, [
+                { name: 'topic', description: 'Topic (default: a random one each time)', type: Opt.String, maxLength: 60 },
+                { name: 'difficulty', description: 'How hard (default: medium)', type: Opt.String, choices: Object.keys(TRIVIA_DIFFICULTIES).map(d => ({ name: d, value: d })) }
+            ]),
+            scheduleSubcommand('recap', 'Post an AI recap of what happened in the server', [
+                { name: 'from', description: 'Only recap this channel (default: all channels everyone there can see)', type: Opt.Channel, channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement] }
+            ]),
+            scheduleSubcommand('weather', 'Post the weather', [
+                { name: 'location', description: 'A city or zip code (default: the server\'s usual cities)', type: Opt.String, maxLength: 100 }
+            ]),
+            { type: Opt.Subcommand, name: 'list', description: 'See everything that\'s scheduled' },
+            {
+                type: Opt.Subcommand,
+                name: 'remove',
+                description: 'Delete a scheduled post',
+                options: [{ name: 'id', description: 'Its number from /schedule list', type: Opt.Integer, required: true, minValue: 1 }]
+            },
+            {
+                type: Opt.Subcommand,
+                name: 'run',
+                description: 'Post a scheduled post right now, to test it (its schedule doesn\'t change)',
+                options: [{ name: 'id', description: 'Its number from /schedule list', type: Opt.Integer, required: true, minValue: 1 }]
+            }
+        ]
+    },
+    {
+        name: 'feed',
+        description: 'Staff: announce new YouTube videos or Twitch streams',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            feedSubcommand('youtube', 'Announce new videos from a YouTube channel', { name: 'creator', description: 'Their @handle or a link to their channel', type: Opt.String, required: true, maxLength: 200 }),
+            feedSubcommand('twitch', 'Announce when a Twitch streamer goes live', { name: 'streamer', description: 'Their Twitch username or a twitch.tv link', type: Opt.String, required: true, maxLength: 100 }),
+            { type: Opt.Subcommand, name: 'list', description: 'See every feed in this server' },
+            {
+                type: Opt.Subcommand,
+                name: 'remove',
+                description: 'Stop a feed',
+                options: [{ name: 'id', description: 'Its number from /feed list', type: Opt.Integer, required: true, minValue: 1 }]
+            },
+            {
+                type: Opt.Subcommand,
+                name: 'test',
+                description: 'Post a sample announcement (no ping) to see how it looks',
+                options: [{ name: 'id', description: 'Its number from /feed list', type: Opt.Integer, required: true, minValue: 1 }]
+            }
+        ]
+    },
+    {
+        name: 'autoresponder',
+        description: 'Staff: make Kaleia reply automatically to certain words or phrases',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            {
+                type: Opt.Subcommand,
+                name: 'add',
+                description: 'Add an auto-reply',
+                options: [
+                    { name: 'trigger', description: 'The word or phrase to watch for', type: Opt.String, required: true, maxLength: 100 },
+                    { name: 'reply', description: 'What Kaleia says. {user}, {server}, {channel} get filled in. Leave out for a bigger box', type: Opt.String, maxLength: 1900 },
+                    { name: 'match', description: 'How the trigger has to appear (default: anywhere, as a whole word)', type: Opt.String, choices: MATCH_CHOICES },
+                    { name: 'channel', description: 'Only reply in this channel (default: everywhere)', type: Opt.Channel, channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum] }
+                ]
+            },
+            { type: Opt.Subcommand, name: 'list', description: 'See every auto-reply' },
+            {
+                type: Opt.Subcommand,
+                name: 'remove',
+                description: 'Delete an auto-reply',
+                options: [{ name: 'id', description: 'Its number from /autoresponder list', type: Opt.Integer, required: true, minValue: 1 }]
             }
         ]
     },

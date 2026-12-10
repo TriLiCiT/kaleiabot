@@ -63,6 +63,8 @@ function triviaStartProblem(channelId, userId) {
     return null;
 }
 
+const isTriviaRunning = (channelId) => activeTriviaChannels.has(channelId);
+
 // Lowercase, no accents/punctuation, no leading "the/a/an", so "The Pacific Ocean!" matches "pacific ocean"
 function normalizeAnswer(text) {
     return String(text)
@@ -115,8 +117,17 @@ async function generateTriviaQuestion({ topic, difficulty, avoid = [] }) {
     return { question, answers: [answer, ...alternatives].slice(0, 8), display: answer, fact };
 }
 
+// "20 seconds", "1 hour", "45 minutes"
+function answerWindow(seconds) {
+    const plural = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+    if (seconds < 120) return plural(seconds, 'second');
+    if (seconds % 3600 === 0) return plural(seconds / 3600, 'hour');
+    return plural(Math.round(seconds / 60), 'minute');
+}
+
 // Runs one round of trivia in `channel`. `send(payload)` posts the question (used by both the ! and / versions).
-async function runTrivia(channel, { topic = null, difficulty = 'medium' }, send) {
+// Scheduled trivia passes `seconds`, `reward`, and `title` to run a longer round with a bigger prize.
+async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds: secondsOverride = null, reward: rewardOverride = null, title = 'Trivia Time!' }, send) {
     if (!TRIVIA_DIFFICULTIES[difficulty]) difficulty = 'medium';
     const chosenTopic = topic || TRIVIA_RANDOM_TOPICS[Math.floor(Math.random() * TRIVIA_RANDOM_TOPICS.length)];
     activeTriviaChannels.add(channel.id);
@@ -140,9 +151,10 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium' }, send)
         }
         recentTriviaQuestions.set(channel.id, [...recent, q.question].slice(-TRIVIA_RECENT_MEMORY));
 
-        const { reward, seconds } = TRIVIA_DIFFICULTIES[difficulty];
+        const reward = rewardOverride ?? TRIVIA_DIFFICULTIES[difficulty].reward;
+        const seconds = secondsOverride ?? TRIVIA_DIFFICULTIES[difficulty].seconds;
         await send({
-            content: `🧠 **Trivia Time!** *(${topicLabel} · ${difficulty} · ${reward} coins)*\nYou have **${seconds} seconds** to answer in chat:\n> **${q.question}**`,
+            content: `🧠 **${title}** *(${topicLabel} · ${difficulty} · ${reward} coins)*\nYou have **${answerWindow(seconds)}** to answer in chat:\n> **${q.question}**`,
             allowedMentions: { parse: [] }
         });
 
@@ -173,4 +185,4 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium' }, send)
     }
 }
 
-module.exports = { TRIVIA_DIFFICULTIES, parseTriviaArgs, runTrivia, triviaStartProblem };
+module.exports = { TRIVIA_DIFFICULTIES, isTriviaRunning, parseTriviaArgs, runTrivia, triviaStartProblem };
