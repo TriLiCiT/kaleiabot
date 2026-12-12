@@ -57,7 +57,8 @@ Almost every feature works two ways: as a **slash command** (`/ask`) and as a cl
 | 📣 **Staff tools** | Reply to and manage support tickets, review suggestions, and post messages as the bot. Staff are set by role (`{DnS}SysAdmin`, `{DnS}Admin`). |
 | 🌤️ **Weather** | Current conditions and local time for a city or zip code, plus configurable defaults. |
 | 🛡️ **AutoMod** | One command sets up Discord's own AutoMod (invite links, Nitro scams, mention spam, slurs, your own word list). Kaleia adds a spam check (repeats and floods) and raid alerts with a Pause invites button. |
-| 📅 **Scheduled posts** | Post a message, the leaderboard, trivia, an AI recap of the server, or the weather, once or on repeat. |
+| 📅 **Scheduled posts** | Post a message, the leaderboard, trivia, an AI recap of the server, or the weather, once or on repeat (including every 8 hours). |
+| 👋 **Online announcement** | Kaleia says hello, with a ping, in a channel you pick whenever she comes online. |
 | 📡 **Feeds** | Announce new YouTube videos and Twitch streams in a channel, with an optional role ping. |
 | 💬 **Auto-responders** | Kaleia replies automatically when someone says a trigger word or phrase. |
 | 👋 **Welcome** | New members get a private welcome DM with a quick guide. If their DMs are closed, Kaleia welcomes them in **#welcome** instead. |
@@ -372,10 +373,12 @@ Kaleia's own checks (while AutoMod is on):
 | `/schedule weather time [location]` | The weather for one place, or the server's usual cities. | Every day |
 
 Every kind also takes:
-- `repeat`: once, every day, every weekday, every week, or every month.
+- `repeat`: once, every 8 hours, every day, every weekday, every week, or every month. **Every 8 hours** posts three times a day: at `time`, 8 hours later, and 16 hours later (`time:6am` posts at 6 AM, 2 PM, and 10 PM). Weather posts greet by the real time of day (morning, afternoon, evening).
 - `day`: a day of the week.
 - `date`: `12/25`, `2026-12-25`, or `tomorrow` for a one-time post, or the day of the month, like `15`, for a monthly one.
 - `channel` and `ping`: where to post, and a role to ping.
+
+For a weather update with an `@everyone` ping every 8 hours: `/schedule weather time:6am repeat:Every 8 hours ping:@everyone channel:#weather`. It uses the same lookup as `/weather`.
 
 Times are Central Time (`SCHEDULE_TIMEZONE`), daylight saving included. `/schedule list` shows everything with its next post time, `/schedule remove id` deletes one, and `/schedule run id` posts one right now so you can check it.
 
@@ -402,6 +405,16 @@ A custom `message` can use `{name}`, `{title}`, `{link}`, and for Twitch `{game}
 | `/autoresponder list` / `/autoresponder remove id` | See (with how often each fired) or delete auto-replies. |
 
 Each auto-reply fires at most once every 30 seconds per channel, never pings anyone except the person when you use `{user}`, and ignores bots, `!` commands, messages to Kaleia, and answer threads.
+
+**👋 Online announcement**
+
+| Slash command | What it does |
+| --- | --- |
+| `/online set channel ping [message]` | Whenever Kaleia comes online, she says hello in `channel` and pings `ping` (a role, or pick `@everyone`). `message` replaces the default hello (type `\n` for a new line). |
+| `/online test` | Post the hello now, without the ping, to see how it looks. |
+| `/online status` / `/online off` | See how it's set up, or turn it off. |
+
+Railway restarts Kaleia on every deploy, and a crash loop restarts her over and over, so she says hello to the same server at most **once every 30 minutes** (`ANNOUNCE_COOLDOWN_MS`). Pinging `@everyone` needs the **Mention Everyone** permission, and if the channel is deleted the announcement turns itself off and tells staff in the mod log.
 
 ---
 
@@ -478,7 +491,7 @@ Giving the bot **Administrator** covers all of these.
 node index.js
 ```
 
-On startup you should see the bot log in and a message like `✅ Registered 55 slash commands.` (that count includes the 4 right-click actions).
+On startup you should see the bot log in and a message like `✅ Registered 56 slash commands.` (that count includes the 4 right-click actions).
 
 ---
 
@@ -492,7 +505,7 @@ Kaleia is a long-running process holding a WebSocket connection to Discord, so s
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
 
-Check the deploy logs for the login message and `Registered 55 slash commands`.
+Check the deploy logs for the login message and `Registered 56 slash commands`.
 
 ---
 
@@ -554,6 +567,7 @@ Settings are constants at the top of each feature's file in `src/`:
 | `YOUTUBE_CHECK_MS` / `TWITCH_CHECK_MS` | `feeds.js` | 10 min / 2 min | How often feeds are checked. |
 | `DEFAULT_TEMPLATES` / `MAX_FEEDS_PER_SERVER` | `feeds.js` | see file / 25 | The default announcements, and the feed limit. |
 | `AUTORESPONDER_COOLDOWN_MS` / `MAX_AUTORESPONDERS_PER_SERVER` | `autoResponders.js` | 30 s / 50 | Time between replies from one auto-responder per channel, and the limit. |
+| `ANNOUNCE_COOLDOWN_MS` | `online.js` | 30 min | The least time between online announcements in one server. |
 
 **Making it your own.** A few strings mention the original owner and are worth changing: the system prompt, the support-ticket messages, the `/weather` help text, and the `/help` embed footer. Search the `src/` folder for `TriLiCiT` (for example `grep -rn TriLiCiT src/`).
 
@@ -588,6 +602,7 @@ src/
 ├── autoContent.js       what scheduled posts say: leaderboard, trivia, recap, weather
 ├── feeds.js             /feed: YouTube and Twitch announcements
 ├── autoResponders.js    /autoresponder: replies to trigger words
+├── online.js            /online: the hello (with a ping) when Kaleia comes online
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
@@ -617,6 +632,7 @@ src/
 | `schedules.json` | Scheduled posts and when each one posts next | Same folder as above |
 | `feeds.json` | YouTube and Twitch feeds, and which videos and streams were already announced | Same folder as above |
 | `autoresponders.json` | Auto-responders and how often each fired | Same folder as above |
+| `online.json` | The online announcement's channel, ping, message, and when it last posted, per server | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
@@ -639,6 +655,7 @@ automod.json
 schedules.json
 feeds.json
 autoresponders.json
+online.json
 ```
 
 These files change constantly while the bot runs, so keep them out of git. Otherwise `git pull` can conflict or overwrite live data. Consider backing up `userData.json` occasionally, since it holds your whole economy.

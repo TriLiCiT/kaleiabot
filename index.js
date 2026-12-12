@@ -7,6 +7,7 @@ const { startBirthdayLoop } = require('./src/birthdays');
 const { client } = require('./src/client');
 const { registerSlashCommands } = require('./src/commands/slash');
 const { startFeedLoop } = require('./src/feeds');
+const { announceOnline } = require('./src/online');
 const { startReminderLoop } = require('./src/reminders');
 const { startScheduler } = require('./src/scheduler');
 require('./src/commands/prefix');  // registers the ! command / DM listener
@@ -34,6 +35,7 @@ client.once('clientReady', async () => {
     startBirthdayLoop();
     startScheduler();
     startFeedLoop();
+    announceOnline().catch((err) => console.error('Online announcement error:', err));
 });
 
 // Login Bot

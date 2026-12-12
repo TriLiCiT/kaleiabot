@@ -70,7 +70,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '⚙️ Automation (staff)',
-                value: '• `/automod setup|status|off|block|unblock` - Blocks scam links, invites, slurs, mention spam, and your own word list. Also catches spam floods and raids\n• `/schedule message|leaderboard|trivia|recap|weather` - Post once or on repeat (`/schedule list|remove|run`)\n• `/feed youtube|twitch` - Announce new videos and live streams (`/feed list|remove|test`)\n• `/autoresponder add|list|remove` - Auto-replies to trigger words'
+                value: '• `/automod setup|status|off|block|unblock` - Blocks scam links, invites, slurs, mention spam, and your own word list. Also catches spam floods and raids\n• `/schedule message|leaderboard|trivia|recap|weather` - Post once or on repeat (`/schedule list|remove|run`)\n• `/feed youtube|twitch` - Announce new videos and live streams (`/feed list|remove|test`)\n• `/autoresponder add|list|remove` - Auto-replies to trigger words\n• `/online set|test|status|off` - Say hello (with a ping) when I come online'
             }
         ],
         footer: { text: 'Developed by TriLiCiT.' }

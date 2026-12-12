@@ -27,6 +27,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const SHORT_WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 const REPEAT_CHOICES = [
     { name: 'Once', value: 'once' },
+    { name: 'Every 8 hours', value: 'every8h' },
     { name: 'Every day', value: 'daily' },
     { name: 'Every weekday (Mon–Fri)', value: 'weekdays' },
     { name: 'Every week', value: 'weekly' },
@@ -159,6 +160,17 @@ function nextRunAfter(timing, after) {
         }
         return null;
     }
+    if (timing.repeat === 'every8h') {
+        // Three posts a day: the chosen time, 8 hours later, and 16 hours later (so 6am gives 6am, 2pm, 10pm)
+        const hours = [0, 8, 16].map(offset => (timing.hour + offset) % 24);
+        for (let i = 0; i <= 2; i++) {
+            const date = addDays(today, i);
+            const times = hours.map(hour => zonedToUtc({ ...date, hour, minute: timing.minute })).sort((a, b) => a - b);
+            const next = times.find(t => t > after);
+            if (next) return next;
+        }
+        return null;
+    }
     for (let i = 0; i <= 8; i++) {
         const date = addDays(today, i);
         const weekday = weekdayOf(date);
@@ -175,6 +187,11 @@ function formatClock(hour, minute) {
     const h = hour % 12 || 12;
     return `${h}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
+// Sorts "6:00 AM"-style clock strings by time of day
+function clockOrder(text) {
+    const m = text.match(/^(\d+):(\d+) (AM|PM)$/);
+    return ((parseInt(m[1], 10) % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + parseInt(m[2], 10);
+}
 function ordinal(n) {
     const tens = n % 100;
     if (tens >= 11 && tens <= 13) return `${n}th`;
@@ -183,6 +200,10 @@ function ordinal(n) {
 function describeTiming(e) {
     const at = `at ${formatClock(e.hour, e.minute)} ${TIMEZONE_LABEL}`;
     switch (e.repeat) {
+        case 'every8h': {
+            const clocks = [0, 8, 16].map(offset => formatClock((e.hour + offset) % 24, e.minute)).sort((a, b) => clockOrder(a) - clockOrder(b));
+            return `every 8 hours (${clocks.join(', ')} ${TIMEZONE_LABEL})`;
+        }
         case 'daily': return `every day ${at}`;
         case 'weekdays': return `every weekday (Mon–Fri) ${at}`;
         case 'weekly': return `every ${WEEKDAYS[e.weekday]} ${at}`;

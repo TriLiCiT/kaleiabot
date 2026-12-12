@@ -5,6 +5,7 @@ const { ANSWER_CLOSE_BUTTON_PREFIX, aiHistoryKey, answerInThread, closeFromComma
 const { handleAskModal, handleMessageContextMenu } = require('../askKaleia');
 const { AUTOMOD_BUTTON_PREFIX, automodSubcommands, handleAutomodButton } = require('../automod');
 const { AUTORESPONDER_MODAL_PREFIX, autoresponderSubcommands, handleAutoresponderModal } = require('../autoResponders');
+const { onlineSubcommands } = require('../online');
 const { birthdaySubcommands } = require('../birthdays');
 const { client } = require('../client');
 const { slashCommands } = require('./definitions');
@@ -677,7 +678,8 @@ Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
     automod: staffOnly('change AutoMod', automodSubcommands),
     schedule: staffOnly('schedule posts', scheduleSubcommands),
     feed: staffOnly('manage feeds', feedSubcommands),
-    autoresponder: staffOnly('manage auto-responders', autoresponderSubcommands)
+    autoresponder: staffOnly('manage auto-responders', autoresponderSubcommands),
+    online: staffOnly('change the online announcement', onlineSubcommands)
 };
 
 // A handler that checks for staff, then runs the subcommand from `subcommands`

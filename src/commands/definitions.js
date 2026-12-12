@@ -24,7 +24,7 @@ function scheduleSubcommand(name, description, extraOptions) {
         name,
         description,
         options: [
-            { name: 'time', description: `Time of day to post, like 7pm, 7:30 PM, or 19:00 (${TIMEZONE_LABEL})`, type: Opt.String, required: true, maxLength: 20 },
+            { name: 'time', description: `Time to post, like 7pm or 19:00 (${TIMEZONE_LABEL}). For every 8 hours: the first post of the day`, type: Opt.String, required: true, maxLength: 20 },
             ...extraOptions,
             { name: 'repeat', description: `How often (default: ${SCHEDULE_DEFAULT_REPEAT[name]})`, type: Opt.String, choices: REPEAT_CHOICES },
             { name: 'day', description: 'Day of the week, for weekly posts (or the next one, for a one-time post)', type: Opt.Integer, choices: WEEKDAYS.map((d, i) => ({ name: d, value: i })) },
@@ -584,6 +584,27 @@ const slashCommands = [
                 description: 'Delete an auto-reply',
                 options: [{ name: 'id', description: 'Its number from /autoresponder list', type: Opt.Integer, required: true, minValue: 1 }]
             }
+        ]
+    },
+
+    {
+        name: 'online',
+        description: 'Staff: have Kaleia say hello (with a ping) whenever she comes online',
+        defaultMemberPermissions: PermissionFlagsBits.ManageMessages,
+        options: [
+            {
+                type: Opt.Subcommand,
+                name: 'set',
+                description: 'Turn the online announcement on, or change it',
+                options: [
+                    { name: 'channel', description: 'Where to say hello', type: Opt.Channel, required: true, channelTypes: [ChannelType.GuildText, ChannelType.GuildAnnouncement] },
+                    { name: 'ping', description: 'Who to ping (pick @everyone to ping everyone)', type: Opt.Role, required: true },
+                    { name: 'message', description: 'What she says (type \\n for a new line). Default: a short hello', type: Opt.String, maxLength: 1500 }
+                ]
+            },
+            { type: Opt.Subcommand, name: 'test', description: 'Post the hello now, without the ping, to see how it looks' },
+            { type: Opt.Subcommand, name: 'status', description: 'See how the online announcement is set up' },
+            { type: Opt.Subcommand, name: 'off', description: 'Stop announcing when I come online' }
         ]
     },
 

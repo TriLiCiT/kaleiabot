@@ -19,6 +19,7 @@ const RECAP_MAX_DAYS = 31;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PERIOD = {
+    every8h: { label: '8-hour', ms: DAY_MS / 3 },
     daily: { label: 'Daily', ms: DAY_MS },
     weekdays: { label: 'Daily', ms: DAY_MS },
     weekly: { label: 'Weekly', ms: 7 * DAY_MS },
@@ -26,6 +27,7 @@ const PERIOD = {
     once: { label: '', ms: 7 * DAY_MS }
 };
 const periodOf = (entry) => PERIOD[entry.repeat] || PERIOD.once;
+const currentHour = () => parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(new Date()), 10);
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Adds the scheduled ping (if any) to a message
@@ -206,7 +208,9 @@ async function postWeather(entry, channel, ping) {
     const locations = entry.location ? [entry.location] : DEFAULT_WEATHER_LOCATIONS;
     const reports = await Promise.all(locations.map(loc => getWeather(loc)));
     if (reports.every(r => r.startsWith('Could not retrieve'))) return { skipped: 'the weather service (wttr.in) didn\'t answer' };
-    const greeting = entry.hour < 12 ? 'Good morning' : entry.hour < 17 ? 'Good afternoon' : 'Good evening';
+    // A post that repeats through the day greets by the time it's actually posted; the others by their chosen time
+    const hour = entry.repeat === 'every8h' ? currentHour() : entry.hour;
+    const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     await channel.send(withPing({ content: `🌤️ **${greeting}! Here's the weather:**\n${reports.join('\n')}` }, ping));
     return { ok: true };
 }
