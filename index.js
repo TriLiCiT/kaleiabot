@@ -7,6 +7,7 @@ const { startBirthdayLoop } = require('./src/birthdays');
 const { client } = require('./src/client');
 const { registerSlashCommands } = require('./src/commands/slash');
 const { startFeedLoop } = require('./src/feeds');
+const { startFamilySiteLoop } = require('./src/familySite');
 const { announceOnline } = require('./src/online');
 const { startReminderLoop } = require('./src/reminders');
 const { startScheduler } = require('./src/scheduler');
@@ -35,6 +36,7 @@ client.once('clientReady', async () => {
     startBirthdayLoop();
     startScheduler();
     startFeedLoop();
+    startFamilySiteLoop(); // only runs when FAMILY_SITE_TOKEN is set
     announceOnline().catch((err) => console.error('Online announcement error:', err));
 });
 

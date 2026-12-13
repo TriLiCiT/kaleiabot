@@ -397,6 +397,18 @@ Times are Central Time (`SCHEDULE_TIMEZONE`), daylight saving included. `/schedu
 
 A custom `message` can use `{name}`, `{title}`, `{link}`, and for Twitch `{game}` (type `\n` for a new line). Only new videos and streams are announced, never the backlog. YouTube needs no setup. **Twitch needs a free Twitch app:** register one at <https://dev.twitch.tv/console/apps> (OAuth redirect `http://localhost`) and add its **Client ID** and **Client Secret** to the bot's environment as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` (on Railway: **Variables**). Never put them in the code.
 
+#### 🏡 Family site
+
+Kaleia can post what happens on the family website (trilicit.live) and watch that it stays up. There are no commands; it's set with Railway **Variables**:
+
+- `FAMILY_SITE_TOKEN`: a long random value (24+ characters). Put the **same** value on the site as `BOT_FEED_TOKEN` (hPanel → Node.js → Environment variables). The site's **Admin → Discord feed** page shows a fresh one you can use.
+- `FAMILY_FEED_CHANNEL_ID`: where new photos, events, birthdays, forum threads and polls go. What gets posted is chosen on the site's Discord feed page.
+- `FAMILY_ALERT_CHANNEL_ID`: where problems go: the site being down (after 3 failed checks, about 3 minutes) and back up, errors, failed backups, storage filling up. Falls back to the feed channel.
+- `FAMILY_ALERT_PING` (optional): a user ID to @mention on problems.
+- `FAMILY_SITE_URL` (optional): defaults to `https://trilicit.live`.
+
+Every minute Kaleia opens the site's `/healthz`, which also keeps the site awake so its nightly backup and scheduled texts run on time. The first run starts from "now", so old items are never posted. Kaleia needs **View Channel**, **Send Messages** and **Embed Links** in both channels.
+
 **💬 Auto-responders**
 
 | Slash command | What it does |
@@ -458,6 +470,11 @@ GEMINI_API_KEY=your-gemini-api-key
 # Optional, only for /feed twitch (see Automation → Feeds)
 TWITCH_CLIENT_ID=your-twitch-client-id
 TWITCH_CLIENT_SECRET=your-twitch-client-secret
+# Optional, only for the family site bridge (see Automation → Family site)
+FAMILY_SITE_TOKEN=same-value-as-BOT_FEED_TOKEN-on-the-site
+FAMILY_FEED_CHANNEL_ID=123456789012345678
+FAMILY_ALERT_CHANNEL_ID=123456789012345678
+FAMILY_ALERT_PING=your-discord-user-id
 ```
 
 Never commit this file. It belongs in `.gitignore`.
@@ -500,7 +517,7 @@ On startup you should see the bot log in and a message like `✅ Registered 56 s
 Kaleia is a long-running process holding a WebSocket connection to Discord, so she needs a host that stays on 24/7.
 
 1. Push this repo to GitHub and create a Railway project from it. Railway redeploys on every push to the connected branch.
-2. In the service's **Variables** tab, add `DISCORD_TOKEN` and `GEMINI_API_KEY` (plus `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` if you want Twitch feeds).
+2. In the service's **Variables** tab, add `DISCORD_TOKEN` and `GEMINI_API_KEY` (plus `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` if you want Twitch feeds, and the `FAMILY_…` variables for the family site bridge).
 3. **Attach a volume** so data survives redeploys: right-click the project canvas → **Volume** → connect it to the bot service → mount path `/data`. Railway then provides `RAILWAY_VOLUME_MOUNT_PATH` automatically, and the bot saves its data there.
 4. In the service **Settings**, leave **Serverless off** (a sleeping service drops the Discord connection) and leave **Healthcheck Path empty** (the bot doesn't run a web server).
 5. Railway uses Node 22 or newer automatically, because `package.json` sets `"engines": { "node": ">=22" }`.
@@ -603,6 +620,7 @@ src/
 ├── feeds.js             /feed: YouTube and Twitch announcements
 ├── autoResponders.js    /autoresponder: replies to trigger words
 ├── online.js            /online: the hello (with a ping) when Kaleia comes online
+├── familySite.js        family site bridge: posts from trilicit.live, and alerts if the site goes down
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
@@ -633,6 +651,7 @@ src/
 | `feeds.json` | YouTube and Twitch feeds, and which videos and streams were already announced | Same folder as above |
 | `autoresponders.json` | Auto-responders and how often each fired | Same folder as above |
 | `online.json` | The online announcement's channel, ping, message, and when it last posted, per server | Same folder as above |
+| `familysite.json` | The family site bridge: the last item posted and whether the site is down | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
@@ -656,6 +675,7 @@ schedules.json
 feeds.json
 autoresponders.json
 online.json
+familysite.json
 ```
 
 These files change constantly while the bot runs, so keep them out of git. Otherwise `git pull` can conflict or overwrite live data. Consider backing up `userData.json` occasionally, since it holds your whole economy.
