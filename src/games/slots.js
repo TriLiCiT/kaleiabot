@@ -7,8 +7,8 @@ const { saveData, userData } = require('../storage');
 const SLOT_SYMBOLS = ['🍒', '🍋', '🍇', '💎', '7️⃣'];
 const SLOTS_JACKPOT_MULTIPLIER = 10;
 
-// Spins the reels, updates the balance, and returns the embed to show
-function spinSlots(userId, bet) {
+// Spins the reels. Returns { reels, net, resultMsg } (net is the coins won or lost). Used here and on the family website.
+function rollSlots(bet) {
     const reels = [0, 1, 2].map(() => SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)]);
     const [r1, r2, r3] = reels;
 
@@ -24,6 +24,12 @@ function spinSlots(userId, bet) {
         net = -bet;
         resultMsg = `💔 You lost **${bet} coins**. Better luck next time!`;
     }
+    return { reels, net, resultMsg };
+}
+
+// Spins the reels, updates the balance, and returns the embed to show
+function spinSlots(userId, bet) {
+    const { reels, net, resultMsg } = rollSlots(bet);
 
     userData[userId].balance += net;
     saveData();
@@ -36,4 +42,4 @@ function spinSlots(userId, bet) {
     };
 }
 
-module.exports = { spinSlots };
+module.exports = { SLOT_SYMBOLS, rollSlots, spinSlots };

@@ -409,6 +409,19 @@ Kaleia can post what happens on the family website (trilicit.live) and watch tha
 
 Every minute Kaleia opens the site's `/healthz`, which also keeps the site awake so its nightly backup and scheduled texts run on time. The first run starts from "now", so old items are never posted. Kaleia needs **View Channel**, **Send Messages** and **Embed Links** in both channels.
 
+#### 💬 Kaleia on the family site
+
+With the same `FAMILY_SITE_TOKEN`, Kaleia also joins the site itself (`src/siteBridge.js`). The site makes her an account (**@kaleia**) the first time she connects. She can see the Family chat, plus any room or private chat someone adds her to, and nothing else.
+
+- **Questions:** `@kaleia <question>` (or `!ask`) in the site's chat. She answers in a thread under the question and keeps answering follow-ups there without an @mention, just like `#kaleia-answers`. In a private chat with her, she simply answers.
+- **Games:** `!trivia [topic] [difficulty]`, `!slots <bet>`, `!guess`, `!balance`, `!daily`, `!help`. Trivia rounds on the site get 15 extra seconds.
+- **Shared coins:** `/linksite` (or `!linksite`, sent by DM) gives a 6-letter code. Typing `!link CODE` on the site connects the two accounts, and anything won on the site moves over. Until then, site players have their own site-only coins. `!unlink` undoes it.
+- **Mirror (optional):** `SITE_MIRROR_CHANNEL_ID` picks one Discord channel to copy both ways with one site chat (`SITE_MIRROR_ROOM`: `0` = Family chat, the default, or a room's number from `?room=` in the site's address bar, after adding Kaleia to that room). Site messages arrive through a webhook under the person's name with "(site)"; Discord messages show on the site as "Name (Discord)". Nobody can ping anyone across the bridge, and `!` commands and game moves aren't copied. Kaleia needs **Manage Webhooks** there (she falls back to plain messages without it).
+- **Front page bubble:** visitors on the site's public front page get an "Ask Kaleia" bubble while the bot is connected. She answers from the site's public `llms.txt` only, without Google Search, and the site limits how many questions it accepts.
+- **Off switch:** set `SITE_CHAT=off` here, or disable her account on the site's Members page.
+
+She keeps one request open to the site (it answers the moment something new is posted, or after 25 seconds), so replies take about a second. Her place in the chat, answer threads, linked accounts and site-only coins are saved in `sitechat.json` on the volume.
+
 **💬 Auto-responders**
 
 | Slash command | What it does |
@@ -621,6 +634,7 @@ src/
 ├── autoResponders.js    /autoresponder: replies to trigger words
 ├── online.js            /online: the hello (with a ping) when Kaleia comes online
 ├── familySite.js        family site bridge: posts from trilicit.live, and alerts if the site goes down
+├── siteBridge.js        Kaleia in the family site's chat: answers, games, Discord mirror, front-page bubble
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js

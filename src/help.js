@@ -37,6 +37,10 @@ function buildAboutEmbed(user) {
                 value: '• `/daily` - Daily coins, with a streak bonus for coming back\n• `/work` (hourly) | `/weekly` - More ways to earn\n• `/balance [user]` | `/pay @user <amount>`\n• `/gift @user <amount> [message]` - Send coins with a note\n• `/shop` - View the server shop'
             },
             {
+                name: '🏡 Family Website',
+                value: '• On trilicit.live, `@kaleia` me in chat, or play `!trivia` `!slots` `!guess` there\n• `/linksite` - Get a code, then type `!link CODE` on the site to share your coins'
+            },
+            {
                 name: '🎵 Leveling',
                 value: '• Chat to earn XP. Level-ups pay **50 coins** and arrive by DM\n• `/rank [user]` - Level, XP, coins, and streak\n• `/leaderboard` - Top 10 chatters'
             },

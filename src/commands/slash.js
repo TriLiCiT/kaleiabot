@@ -19,6 +19,7 @@ const { buildAboutEmbed } = require('../help');
 const { banUser, clearWarnings, kickMember, logModAction, removeTimeout, sendAsBot, timeoutMember, unbanUser, warnMember, warningsText } = require('../moderation');
 const { addReminder, reminderProblem, removeReminders, userReminders } = require('../reminders');
 const { SCHEDULE_MODAL_PREFIX, handleScheduleModal, scheduleSubcommands } = require('../scheduler');
+const { linkCodeText } = require('../siteBridge');
 const { initUser, saveData, userData } = require('../storage');
 const { DEFAULT_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = require('../summaries');
 const { threadSubcommands } = require('../threads');
@@ -30,7 +31,7 @@ const { EPHEMERAL, parseDuration, splitMessage } = require('../utils');
 const { DEFAULT_WEATHER_LOCATIONS, getWeather } = require('../weather');
 
 // Slash commands that also work in DMs with the bot (everything else is server-only)
-const DM_OK_COMMANDS = new Set(['ask', 'forget', 'rank', 'balance', 'weather', 'help', 'remind', 'reminders', 'cancelreminder']);
+const DM_OK_COMMANDS = new Set(['ask', 'forget', 'rank', 'balance', 'linksite', 'weather', 'help', 'remind', 'reminders', 'cancelreminder']);
 
 const slashHandlers = {
     // ----------------------------------------------------
@@ -204,6 +205,11 @@ Answering in ${result.thread}!`, allowedMentions: { parse: [] } });
             await interaction.reply(payload);
             return interaction.fetchReply();
         });
+    },
+
+    // 🏡 A private code for `!link CODE` on the family website (siteBridge.js)
+    async linksite(interaction) {
+        return interaction.reply({ content: linkCodeText(interaction.user.id), flags: EPHEMERAL });
     },
 
     async trivia(interaction) {

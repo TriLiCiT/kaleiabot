@@ -78,6 +78,7 @@ const slashCommands = [
     // 💰 Economy
     { name: 'daily', description: 'Claim your daily coins (keep a streak for bigger rewards!)' },
     { name: 'balance', description: 'Check your coin balance', options: [userOption('Check someone else instead')] },
+    { name: 'linksite', description: 'Get a code to link your family website account, so your coins are shared' },
     {
         name: 'pay',
         description: 'Send coins to another member',

@@ -104,7 +104,8 @@ setInterval(() => {
 
 // Sends a question (plus optional images, optional Google Search, optional conversation memory) to Gemini
 // and returns the reply text. Pass a historyKey to remember/continue that conversation.
-async function askGemini({ prompt, images = [], useSearch = false, historyKey = null }) {
+// `systemPrompt` swaps Kaleia's Discord personality for another one (the family website uses its own).
+async function askGemini({ prompt, images = [], useSearch = false, historyKey = null, systemPrompt = KALEIA_SYSTEM_PROMPT }) {
     // Image parts go first, then the text prompt
     const parts = [];
     for (const img of images) {
@@ -115,7 +116,7 @@ async function askGemini({ prompt, images = [], useSearch = false, historyKey = 
     }
     parts.push({ text: prompt });
 
-    const config = { systemInstruction: KALEIA_SYSTEM_PROMPT };
+    const config = { systemInstruction: systemPrompt };
     if (useSearch) config.tools = [{ googleSearch: {} }];
 
     // Earlier turns of this conversation (text only), then the new question

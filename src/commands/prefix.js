@@ -16,6 +16,7 @@ const { initUser, saveData, userData } = require('../storage');
 const { DEFAULT_SUMMARY_MESSAGES, MAX_SUMMARY_MESSAGES, checkSummarizeCooldown, summarizeChannel } = require('../summaries');
 const { createThreadFor } = require('../threads');
 const { isStaff } = require('../staff');
+const { linkCodeText } = require('../siteBridge');
 const { createSuggestion } = require('../suggestions');
 const { closeTicket, forwardSupportTicket, replyToTicket, ticketUserForThread } = require('../tickets');
 const { parseDuration, splitMessage } = require('../utils');
@@ -44,6 +45,9 @@ client.on('messageCreate', async (message) => {
             return message.reply(`💰 **Private Balance:** You currently have **${userStats.balance} coins**.`);
         }
 
+        // A private code to link their family website account (siteBridge.js)
+        if (command === '!linksite') return message.reply(linkCodeText(message.author.id));
+
         // The member closes their own support ticket
         if (command === '!close') {
             const result = await closeTicket(message.author.id, null, null);
@@ -56,7 +60,7 @@ client.on('messageCreate', async (message) => {
 
         // Any other ! command is a command, not a support request, so don't turn it into a ticket
         if (command.startsWith('!')) {
-            return message.reply("💡 In DMs I understand `!rank`, `!balance`, and `!close` (closes your support ticket). You can also use slash commands here like `/ask`, `/remind`, and `/weather`.\nTo reach the staff, just send me a normal message (no `!`) and I'll forward it.");
+            return message.reply("💡 In DMs I understand `!rank`, `!balance`, `!linksite`, and `!close` (closes your support ticket). You can also use slash commands here like `/ask`, `/remind`, and `/weather`.\nTo reach the staff, just send me a normal message (no `!`) and I'll forward it.");
         }
 
         // Forward DM message as a Support Ticket to the mod log
@@ -536,6 +540,12 @@ client.on('messageCreate', async (message) => {
             await message.reply(`✅ Sent in <#${target.id}>.`);
         }
         return;
+    }
+
+    // 🏡 Link code for the family website: sent by DM so nobody else in the channel can use it
+    if (command === '!linksite') {
+        const sent = await message.author.send(linkCodeText(message.author.id)).catch(() => null);
+        return message.reply(sent ? '📬 I sent your website link code in a DM.' : '❌ I couldn\'t DM you. Use `/linksite` instead (only you will see the code).');
     }
 
     if (command === '!thread') {

@@ -147,31 +147,39 @@ function answerWindow(seconds) {
     return plural(Math.round(seconds / 60), 'minute');
 }
 
+// Picks a topic, has Gemini write a question (or falls back to a classic one), and remembers it so `memoryKey`
+// (a channel, or a chat on the family website) doesn't get repeats. Returns { q, topicLabel, difficulty }.
+async function makeTriviaQuestion({ topic = null, difficulty = 'medium', memoryKey }) {
+    if (!TRIVIA_DIFFICULTIES[difficulty]) difficulty = 'medium';
+    const chosenTopic = topic || TRIVIA_RANDOM_TOPICS[Math.floor(Math.random() * TRIVIA_RANDOM_TOPICS.length)];
+    const recent = recentTriviaQuestions.get(memoryKey) || [];
+    let q = null;
+    try {
+        q = await generateTriviaQuestion({ topic: chosenTopic, difficulty, avoid: recent });
+    } catch (err) {
+        console.error('Trivia generation error:', err.message);
+    }
+    let topicLabel = chosenTopic;
+    if (!q) {
+        // Gemini couldn't help, so use a classic question at medium difficulty
+        const backup = TRIVIA_QUESTIONS[Math.floor(Math.random() * TRIVIA_QUESTIONS.length)];
+        q = { question: backup.question, answers: backup.answers, display: backup.answers[0], fact: '' };
+        topicLabel = 'classic';
+        difficulty = 'medium';
+    }
+    recentTriviaQuestions.set(memoryKey, [...recent, q.question].slice(-TRIVIA_RECENT_MEMORY));
+    return { q, topicLabel, difficulty };
+}
+
 // Runs one round of trivia in `channel`. `send(payload)` posts the question (used by both the ! and / versions).
 // Scheduled trivia passes `seconds`, `reward`, and `title` to run a longer round with a bigger prize.
 async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds: secondsOverride = null, reward: rewardOverride = null, title = 'Trivia Time!' }, send) {
-    if (!TRIVIA_DIFFICULTIES[difficulty]) difficulty = 'medium';
-    const chosenTopic = topic || TRIVIA_RANDOM_TOPICS[Math.floor(Math.random() * TRIVIA_RANDOM_TOPICS.length)];
     activeTriviaChannels.add(channel.id);
 
     try {
-        const recent = recentTriviaQuestions.get(channel.id) || [];
-        let q = null;
-        try {
-            q = await generateTriviaQuestion({ topic: chosenTopic, difficulty, avoid: recent });
-        } catch (err) {
-            console.error('Trivia generation error:', err.message);
-        }
-
-        let topicLabel = chosenTopic;
-        if (!q) {
-            // Gemini couldn't help, so use a classic question at medium difficulty
-            const backup = TRIVIA_QUESTIONS[Math.floor(Math.random() * TRIVIA_QUESTIONS.length)];
-            q = { question: backup.question, answers: backup.answers, display: backup.answers[0], fact: '' };
-            topicLabel = 'classic';
-            difficulty = 'medium';
-        }
-        recentTriviaQuestions.set(channel.id, [...recent, q.question].slice(-TRIVIA_RECENT_MEMORY));
+        const made = await makeTriviaQuestion({ topic, difficulty, memoryKey: channel.id });
+        const { q, topicLabel } = made;
+        difficulty = made.difficulty;
 
         const reward = rewardOverride ?? TRIVIA_DIFFICULTIES[difficulty].reward;
         const seconds = secondsOverride ?? TRIVIA_DIFFICULTIES[difficulty].seconds;
@@ -208,4 +216,4 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds
     }
 }
 
-module.exports = { TRIVIA_DIFFICULTIES, isReplyToTrivia, isTriviaRunning, parseTriviaArgs, runTrivia, triviaStartProblem };
+module.exports = { TRIVIA_DIFFICULTIES, answerWindow, isCorrectTriviaAnswer, isReplyToTrivia, isTriviaRunning, makeTriviaQuestion, parseTriviaArgs, runTrivia, triviaStartProblem };
