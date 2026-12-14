@@ -40,6 +40,28 @@ const triviaCooldowns = new Map();          // userId -> timestamp
 const activeTriviaChannels = new Set();     // one question at a time per channel
 const recentTriviaQuestions = new Map();    // channelId -> [recent question text]
 
+// Kaleia's trivia messages (question, "Correct!", "Time's up!"). Replying to one of these pings Kaleia,
+// but it's an answer to the game, not a question for her, so it shouldn't open an answer thread.
+const triviaMessageIds = new Set();
+const TRIVIA_MESSAGE_MEMORY = 500;
+function rememberTriviaMessage(msg) {
+    if (!msg?.id) return;
+    triviaMessageIds.add(msg.id);
+    if (triviaMessageIds.size > TRIVIA_MESSAGE_MEMORY) triviaMessageIds.delete(triviaMessageIds.values().next().value);
+}
+// Matches trivia messages after a restart too (when the list above has been wiped)
+const TRIVIA_TEXT_PATTERN = /🧠 \*\*.+\*\* \*\(.+ coins\)\*|🎉 \*\*Correct!\*\* The answer was|⏰ Time's up! The answer was/;
+
+// True when `message` is a Discord reply to one of Kaleia's trivia messages
+async function isReplyToTrivia(message) {
+    const refId = message.reference?.messageId;
+    if (!refId || message.mentions.repliedUser?.id !== message.client.user.id) return false;
+    if (triviaMessageIds.has(refId)) return true;
+    const original = message.channel.messages.cache.get(refId)
+        || await message.channel.messages.fetch(refId).catch(() => null);
+    return Boolean(original && original.author.id === message.client.user.id && TRIVIA_TEXT_PATTERN.test(original.content));
+}
+
 // `!trivia star wars hard` -> { topic: 'star wars', difficulty: 'hard' }
 function parseTriviaArgs(args) {
     const words = [...args];
@@ -153,10 +175,11 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds
 
         const reward = rewardOverride ?? TRIVIA_DIFFICULTIES[difficulty].reward;
         const seconds = secondsOverride ?? TRIVIA_DIFFICULTIES[difficulty].seconds;
-        await send({
+        const questionMessage = await send({
             content: `🧠 **${title}** *(${topicLabel} · ${difficulty} · ${reward} coins)*\nYou have **${answerWindow(seconds)}** to answer in chat:\n> **${q.question}**`,
             allowedMentions: { parse: [] }
         });
+        rememberTriviaMessage(questionMessage);
 
         const factLine = q.fact ? `\n💡 ${q.fact}` : '';
         const collector = channel.createMessageCollector({ filter: m => !m.author.bot, time: seconds * 1000 });
@@ -169,13 +192,13 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds
             initUser(m.author.id);
             userData[m.author.id].balance += reward;
             saveData();
-            m.reply({ content: `🎉 **Correct!** The answer was **${q.display}**. You won **${reward} coins**! 🪙${factLine}`, allowedMentions: { parse: [], repliedUser: true } }).catch(() => {});
+            m.reply({ content: `🎉 **Correct!** The answer was **${q.display}**. You won **${reward} coins**! 🪙${factLine}`, allowedMentions: { parse: [], repliedUser: true } }).then(rememberTriviaMessage).catch(() => {});
         });
 
         collector.on('end', () => {
             activeTriviaChannels.delete(channel.id);
             if (!winner) {
-                channel.send({ content: `⏰ Time's up! The answer was **${q.display}**.${factLine}`, allowedMentions: { parse: [] } }).catch(() => {});
+                channel.send({ content: `⏰ Time's up! The answer was **${q.display}**.${factLine}`, allowedMentions: { parse: [] } }).then(rememberTriviaMessage).catch(() => {});
             }
         });
     } catch (err) {
@@ -185,4 +208,4 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds
     }
 }
 
-module.exports = { TRIVIA_DIFFICULTIES, isTriviaRunning, parseTriviaArgs, runTrivia, triviaStartProblem };
+module.exports = { TRIVIA_DIFFICULTIES, isReplyToTrivia, isTriviaRunning, parseTriviaArgs, runTrivia, triviaStartProblem };

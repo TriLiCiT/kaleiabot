@@ -3,6 +3,7 @@ const path = require('path');
 const { ButtonStyle, ChannelType, ComponentType, PermissionFlagsBits } = require('discord.js');
 const { AI_ALLOWED_MENTIONS, SEARCH_BY_DEFAULT, askGemini, checkAskCooldown, clearHistory, getImageParts, hasHistory } = require('./ai');
 const { client } = require('./client');
+const { isTriviaRunning } = require('./games/trivia');
 const { DATA_DIR, readJsonFile, writeJsonFile } = require('./storage');
 const { isStaff } = require('./staff');
 const { EPHEMERAL, formatDuration, splitMessage } = require('./utils');
@@ -159,6 +160,7 @@ async function answerInThread(thread, member, { prompt, images = [], useSearch =
 // She answers everything except commands and people clearly talking to someone else.
 function isFollowUpForKaleia(message) {
     if (!isAnswerThread(message.channel.id) || message.channel.locked) return false;
+    if (isTriviaRunning(message.channel.id)) return false; // trivia answers go to the game, not to Gemini
     if (message.content.trim().startsWith('!')) return false; // commands are handled normally
     if (message.mentions.has(client.user) && !message.mentions.everyone) return true;
 

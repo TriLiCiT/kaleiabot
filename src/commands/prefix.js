@@ -8,7 +8,7 @@ const { buildRankEmbed, claimDaily, claimWeekly, dailyClaimEmbed, dailyCooldownM
 const { blackjackStartProblem, startBlackjack } = require('../games/blackjack');
 const { activeGuessGames, getGuessGame } = require('../games/guess');
 const { spinSlots } = require('../games/slots');
-const { parseTriviaArgs, runTrivia, triviaStartProblem } = require('../games/trivia');
+const { isReplyToTrivia, parseTriviaArgs, runTrivia, triviaStartProblem } = require('../games/trivia');
 const { buildAboutEmbed } = require('../help');
 const { banUser, kickMember, logModAction, removeTimeout, sendAsBot, timeoutMember, warnMember, warningsText } = require('../moderation');
 const { addReminder, reminderProblem } = require('../reminders');
@@ -548,7 +548,12 @@ client.on('messageCreate', async (message) => {
         return message.reply({ content: `🧵 Created ${result.thread}!`, allowedMentions: { parse: [], repliedUser: true } });
     }
 
-    const isMentioned = message.mentions.has(client.user) && !message.mentions.everyone;
+    let isMentioned = message.mentions.has(client.user) && !message.mentions.everyone;
+    // Hitting Reply on a trivia question counts as pinging Kaleia, but that's a trivia answer, not a question.
+    // Only skip it when they didn't actually type @Kaleia (typing it still asks her a question like normal).
+    if (isMentioned && !new RegExp(`<@!?${client.user.id}>`).test(message.content) && await isReplyToTrivia(message)) {
+        isMentioned = false;
+    }
     if (command === '!ask' || command === '!search' || isMentioned) {
         let userPrompt = message.content;
         if (command === '!ask' || command === '!search') {
