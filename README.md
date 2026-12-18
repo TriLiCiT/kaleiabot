@@ -415,6 +415,7 @@ With the same `FAMILY_SITE_TOKEN`, Kaleia also joins the site itself (`src/siteB
 
 - **Questions:** `@kaleia <question>` (or `!ask`) in the site's chat. She answers in a thread under the question and keeps answering follow-ups there without an @mention, just like `#kaleia-answers`. In a private chat with her, she simply answers.
 - **Photos:** send a photo with `@kaleia` (or pick **🤖 Ask @Kaleia** in the site's right-click / press-and-hold menu on a photo, post or message) and she looks at it and answers in a thread, like on Discord. The site gives her a picture address that works for 15 minutes; videos and other files still get a words-only answer.
+- **Family feed:** `@kaleia` in a feed post or comment, or **Reply** on one of her comments, and she answers with a comment in the same conversation. She gets the post (and its first photo), the comments before the question and, on her own morning forecast or headlines posts, what they said. A busy asker waits out the cooldown instead of being told off; if the bot was down, she catches up on questions up to 6 hours old.
 - **Games:** `!trivia [topic] [difficulty]`, `!slots <bet>`, `!guess`, `!balance`, `!daily`, `!help`. Trivia rounds on the site get 15 extra seconds.
 - **Shared coins:** `/linksite` (or `!linksite`, sent by DM) gives a 6-letter code. Typing `!link CODE` on the site connects the two accounts, and anything won on the site moves over. Until then, site players have their own site-only coins. `!unlink` undoes it.
 - **Mirror (optional):** `SITE_MIRROR_CHANNEL_ID` picks one Discord channel to copy both ways with one site chat (`SITE_MIRROR_ROOM`: `0` = Family chat, the default, or a room's number from `?room=` in the site's address bar, after adding Kaleia to that room). Site messages arrive through a webhook under the person's name with "(site)"; Discord messages show on the site as "Name (Discord)". Nobody can ping anyone across the bridge, and `!` commands and game moves aren't copied. Kaleia needs **Manage Webhooks** there (she falls back to plain messages without it).
@@ -635,7 +636,7 @@ src/
 ├── autoResponders.js    /autoresponder: replies to trigger words
 ├── online.js            /online: the hello (with a ping) when Kaleia comes online
 ├── familySite.js        family site bridge: posts from trilicit.live, and alerts if the site goes down
-├── siteBridge.js        Kaleia in the family site's chat: answers, games, Discord mirror, front-page bubble
+├── siteBridge.js        Kaleia in the family site's chat and feed: answers, games, Discord mirror, front-page bubble
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js

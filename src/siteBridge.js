@@ -8,6 +8,9 @@
 //      someone links their accounts (/linksite here gives a code, `!link CODE` on the site uses it).
 //   🔁 Mirror (optional): one Discord channel and one site chat copy messages both ways.
 //   🌐 The "Ask Kaleia" bubble on the site's public front page: she answers visitors using only public info.
+//   📰 @kaleia in the site's family feed (a post, a comment, or a reply to one of her comments): she answers with a
+//      comment in the same conversation. She gets the post, the comments around the question, a photo from the post,
+//      and, on her own forecast or headlines posts, what they said.
 //
 // It talks to the site's side door (kaleia.js on the site) with the same token as the photo feed (familySite.js).
 // Railway Variables:
@@ -41,6 +44,12 @@ const SITE_PROMPT = 'You are Kaleia, the friendly helper bot in the private chat
     '(no **, #, backticks or tables). Use short paragraphs, and "-" for lists. Keep answers under 1200 characters. ' +
     'When someone sends a photo with their message, you can see it: look at it and talk about what is in it. ' +
     "You can't see the family's other photos, files, or chats other than this conversation.";
+const FEED_PROMPT = 'You are Kaleia, the friendly helper bot of the Smith family website (Smiths.Live at trilicit.live), ' +
+    'built by TriLiCiT. Someone asked you something in the comments of the family feed (like a private family Facebook). ' +
+    'You are upbeat but firm. Your answer is posted as your comment, so write it like a comment: plain text only, no Markdown ' +
+    '(no **, #, backticks or tables), short, warm, usually under 600 characters and never over 1200. Don\'t repeat the question. ' +
+    'Use the post and the comments you are given; when a photo comes with it, you can see it. ' +
+    "You can't see the family's other photos, files, chats or posts.";
 const PUBLIC_PROMPT = 'You are Kaleia, the chat bubble on the public front page of TriLiCiT.Live, built by TriLiCiT. ' +
     'Visitors are not signed in. Help with questions about the public site (below), the command-line guides, the Discord, ' +
     'and general questions, in a friendly, upbeat way. Never invent or guess anything about the family, its members, or ' +
@@ -357,6 +366,69 @@ async function answer(item) {
 }
 
 // ----------------------------------------------------
+// 📰 THE FAMILY FEED: @kaleia in a post or comment
+// ----------------------------------------------------
+const feedBusy = new Set(); // questions being answered right now (the site hands one out again after 3 minutes)
+
+// The words Kaleia gets: the post, what it's about, the conversation so far, and the question.
+function feedPrompt(f) {
+    const mention = me ? new RegExp(`@\u200b?${me.username.replace(/[.]/g, '\\.')}\\b`, 'gi') : null;
+    const question = (mention ? f.ask.text.replace(mention, '') : f.ask.text).replace(/[ \t]{2,}/g, ' ').trim();
+    const p = f.post;
+    const lines = [];
+    if (p.by_kaleia) lines.push(p.about);
+    else {
+        const extras = [p.photos ? `${p.photos} photo${p.photos === 1 ? '' : 's'}` : '', p.videos ? `${p.videos} video${p.videos === 1 ? '' : 's'}` : '', p.songs?.length ? `songs: ${p.songs.join(', ')}` : '', p.place ? `at ${p.place}` : '', p.feeling ? `feeling ${p.feeling}` : ''].filter(Boolean);
+        if (f.ask.comment_id) lines.push(`The post, by ${p.author}${extras.length ? ` (${extras.join(', ')})` : ''}: ${p.text || '(no words)'}`);
+        else if (extras.length) lines.push(`${p.author}'s post has ${extras.join(', ')}.`);
+        if (p.about) lines.push(p.about);
+    }
+    if (f.thread?.length) lines.push('The comments before this one:\n' + f.thread.map((t) => `- ${t.kaleia ? 'You (Kaleia)' : t.name}: ${t.text}`).join('\n'));
+    lines.push(`${f.ask.by.name} ${f.ask.comment_id ? 'comments' : 'posts'}: ${question || (f.ask.gif ? '(a GIF)' : '(just your name)')}`);
+    if (!question && !p.image) lines.push('(They only said your name: say hi and ask what they\'d like to know.)');
+    else if (!question && p.image) lines.push('(They only said your name: take a look at the photo and say something about it.)');
+    return lines.filter(Boolean).join('\n\n');
+}
+
+async function answerFeed(f) {
+    if (feedBusy.has(f.ask.id)) return;
+    feedBusy.add(f.ask.id);
+    try {
+        // A busy asker waits out the cooldown instead of being told off: the feed isn't a live chat.
+        const waitSecs = checkAskCooldown(`site:${f.ask.by.id}`);
+        if (waitSecs) await sleep(Math.min(waitSecs, 60) * 1000);
+        const images = f.post.image ? [{ url: f.post.image, mimeType: 'image/jpeg' }] : [];
+        const historyKey = `site:feed:${f.post.id}:${f.conversation || `p${f.ask.id}`}`;
+        const prompt = feedPrompt(f);
+        let text = '';
+        try {
+            try {
+                text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: FEED_PROMPT }));
+            } catch (err) {
+                if (!images.length) throw err;
+                console.error('Site feed: the photo did not load:', err.message);
+                text = toPlain(await askGemini({ prompt: `(The photo in the post didn't load for you, so don't describe it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: FEED_PROMPT }));
+            }
+        } catch (err) {
+            console.error('Gemini API Error (site feed):', err.message);
+            text = '⚠️ Sorry, I ran into an issue connecting to my AI brain. Ask me again in a little while!';
+        }
+        if (!text) text = '🤔 I couldn\'t come up with an answer to that one. Try asking another way!';
+        // A question asked in a post gets a comment that starts with @them (so they hear about it like a reply)
+        if (!f.ask.comment_id) text = `@${f.ask.by.username} ${text}`;
+        const res = await siteFetch(`/api/bot/feed/${f.ask.id}`, { body: { answer: clip(text, 1900) } });
+        if (!res.ok && res.status !== 409) {
+            const data = await res.json().catch(() => ({}));
+            console.error(`Site feed: answering failed (${res.status}): ${data.error || ''}`);
+        }
+    } catch (err) {
+        console.error('Site feed: answering failed:', err.message);
+    } finally {
+        setTimeout(() => feedBusy.delete(f.ask.id), 10 * 60 * 1000).unref?.();
+    }
+}
+
+// ----------------------------------------------------
 // 🔁 MIRROR: one Discord channel <-> one site chat
 // ----------------------------------------------------
 let mirrorHook = null;
@@ -495,6 +567,7 @@ async function loop() {
             }
             if (state.after !== data.after) { state.after = data.after; save(); }
             for (const p of data.public || []) answerPublic(p).catch(() => {});
+            for (const f of data.feed || []) answerFeed(f).catch(() => {});
             backoff = 5000;
         } catch (err) {
             // Failing only after waiting a while usually means the host closes long requests: wait less next time
@@ -520,4 +593,4 @@ function startSiteChatLoop() {
     loop();
 }
 
-module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, state, setMe: (m) => { me = m; } } };
+module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, feedPrompt, state, setMe: (m) => { me = m; } } };
