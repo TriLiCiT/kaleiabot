@@ -2,6 +2,8 @@
 //
 //   💬 @kaleia in the site's chat: she answers in a thread under the question and keeps answering follow-ups there
 //      (in a private chat with her, she just answers). Same Gemini brain, site-friendly plain text.
+//   📷 Photos: a photo sent with the @kaleia (or picked with "🤖 Ask @Kaleia" in the site's right-click menu) comes
+//      with a short-lived picture address from the site, so she can look at it, like on Discord.
 //   🎮 !trivia, !slots, !guess, !balance, !daily, !link in the site's chat. Coins are shared with Discord once
 //      someone links their accounts (/linksite here gives a code, `!link CODE` on the site uses it).
 //   🔁 Mirror (optional): one Discord channel and one site chat copy messages both ways.
@@ -37,7 +39,8 @@ const MAX_POST = 3900;                 // the site takes up to 4000 characters p
 const SITE_PROMPT = 'You are Kaleia, the friendly helper bot in the private chat of the Smith family website ' +
     '(Smiths.Live at trilicit.live), built by TriLiCiT. You are upbeat but firm. Write plain text only: no Markdown ' +
     '(no **, #, backticks or tables). Use short paragraphs, and "-" for lists. Keep answers under 1200 characters. ' +
-    "You can't see the family's photos, files, or chats other than this conversation.";
+    'When someone sends a photo with their message, you can see it: look at it and talk about what is in it. ' +
+    "You can't see the family's other photos, files, or chats other than this conversation.";
 const PUBLIC_PROMPT = 'You are Kaleia, the chat bubble on the public front page of TriLiCiT.Live, built by TriLiCiT. ' +
     'Visitors are not signed in. Help with questions about the public site (below), the command-line guides, the Discord, ' +
     'and general questions, in a friendly, upbeat way. Never invent or guess anything about the family, its members, or ' +
@@ -307,9 +310,12 @@ function startAnswer(item) {
 
 async function answer(item) {
     const mention = new RegExp(`@​?${me.username.replace(/[.]/g, '\\.')}\\b`, 'gi');
-    const question = item.body.replace(mention, '').trim();
+    // A photo comes with an address the site signed for her (it works for 15 minutes)
+    const images = item.file?.image ? [{ url: item.file.image, mimeType: 'image/jpeg' }] : [];
+    let question = item.body.replace(mention, '').trim();
+    if (!question && images.length) question = 'Take a look at this photo and tell me what you see.';
     if (!question) {
-        const nudge = item.file ? '🖼️ I can\'t look at pictures on the site yet. Ask me in words, or send it to me on Discord!' : 'Hit me with a question! Example: @' + me.username + ' how do I convert C to F?';
+        const nudge = item.file ? '📎 I can look at photos, but not videos or other files. Ask me in words!' : 'Hit me with a question! Example: @' + me.username + ' how do I convert C to F?';
         return replyHere(item, nudge, 'info');
     }
     const waitSecs = checkAskCooldown(`site:${item.author.id}`);
@@ -331,14 +337,21 @@ async function answer(item) {
 
     let text;
     try {
-        text = toPlain(await askGemini({ prompt, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: SITE_PROMPT }));
+        try {
+            text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: SITE_PROMPT }));
+        } catch (err) {
+            if (!images.length) throw err;
+            // The photo didn't load (an old link, or the site was busy): answer in words, and say so
+            console.error('Site chat: the photo did not load:', err.message);
+            text = toPlain(await askGemini({ prompt: `(The photo they sent didn't load for you, so say you couldn't see it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: SITE_PROMPT }));
+        }
     } catch (err) {
         console.error('Gemini API Error (site chat):', err.message);
         return sitePost({ room: item.room, threadRoot: dm ? item.thread_root : threadRoot, replyTo: item.id, body: '⚠️ Sorry, I ran into an issue connecting to my AI brain. Please try again in a moment!', kind: 'info' });
     }
     if (!text) text = '🤔 I couldn\'t come up with a response to that one. Try rephrasing it!';
     if (newThread) {
-        return sitePost({ room: item.room, threadRoot, body: `@${item.author.username} ${text}`, ping: [item.author.username], kind: 'answer', threadTitle: clip(`❓ ${question.replace(/\s+/g, ' ')}`, 80) });
+        return sitePost({ room: item.room, threadRoot, body: `@${item.author.username} ${text}`, ping: [item.author.username], kind: 'answer', threadTitle: clip(`${images.length ? '📷' : '❓'} ${question.replace(/\s+/g, ' ')}`, 80) });
     }
     return sitePost({ room: item.room, threadRoot: dm ? item.thread_root : threadRoot, replyTo: item.id, body: text, kind: 'answer' });
 }
