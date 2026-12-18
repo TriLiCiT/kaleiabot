@@ -3,7 +3,7 @@
 //
 // It turns itself on when these Railway Variables are set (never put them in the code):
 //   FAMILY_SITE_TOKEN        the same long random value as BOT_FEED_TOKEN on the site (hPanel)
-//   FAMILY_FEED_CHANNEL_ID   channel for family posts: new photos, events, birthdays, forum threads, polls
+//   FAMILY_FEED_CHANNEL_ID   channel for family posts: new photos, events, birthdays, family feed posts, polls
 //   FAMILY_ALERT_CHANNEL_ID  channel for problems: site down / back up, errors, failed backups, storage filling up
 //                            (falls back to the feed channel if not set)
 // Optional:
@@ -22,8 +22,9 @@ const STATE_FILE = path.join(DATA_DIR, 'familysite.json');
 const CHECK_MS = 60 * 1000;
 const FETCH_TIMEOUT_MS = 20 * 1000;
 const DOWN_AFTER = 3; // failed checks in a row before "the site is down"
-const COLORS = { files: 0x2fd27a, event: 0x22d3ee, birthday: 0xff7ab6, forum: 0xff7a1a, poll: 0xa78bfa, everyone: 0xfacc15, problem: 0xff3d5a };
-const LABELS = { files: '🖼️ New photos', event: '📅 New event', birthday: '🎂 Today', forum: '🗂️ Forum', poll: '📊 Poll', everyone: '📣 Ping', problem: '⚠️ Problem' };
+// feed: a post in the site's family feed (it replaced the forum in December 2026; 'forum' stays for any old items).
+const COLORS = { files: 0x2fd27a, event: 0x22d3ee, birthday: 0xff7ab6, feed: 0xa3e635, forum: 0xff7a1a, poll: 0xa78bfa, everyone: 0xfacc15, problem: 0xff3d5a };
+const LABELS = { files: '🖼️ New photos', event: '📅 New event', birthday: '🎂 Today', feed: '📰 Feed', forum: '🗂️ Forum', poll: '📊 Poll', everyone: '📣 Ping', problem: '⚠️ Problem' };
 
 // familysite.json: { lastId, primed, down: { since, alerted } }
 const state = readJsonFile(STATE_FILE, null) || { lastId: 0, primed: false, down: null };
