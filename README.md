@@ -402,7 +402,7 @@ A custom `message` can use `{name}`, `{title}`, `{link}`, and for Twitch `{game}
 Kaleia can post what happens on the family website (trilicit.live) and watch that it stays up. There are no commands; it's set with Railway **Variables**:
 
 - `FAMILY_SITE_TOKEN`: a long random value (24+ characters). Put the **same** value on the site as `BOT_FEED_TOKEN` (hPanel → Node.js → Environment variables). The site's **Admin → Discord feed** page shows a fresh one you can use.
-- `FAMILY_FEED_CHANNEL_ID`: where new photos, events, birthdays, forum threads and polls go. What gets posted is chosen on the site's Discord feed page.
+- `FAMILY_FEED_CHANNEL_ID`: where new photos, events, birthdays, family feed posts and polls go. What gets posted is chosen on the site's Discord feed page.
 - `FAMILY_ALERT_CHANNEL_ID`: where problems go: the site being down (after 3 failed checks, about 3 minutes) and back up, errors, failed backups, storage filling up. Falls back to the feed channel.
 - `FAMILY_ALERT_PING` (optional): a user ID to @mention on problems.
 - `FAMILY_SITE_URL` (optional): defaults to `https://trilicit.live`.
