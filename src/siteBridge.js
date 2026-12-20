@@ -11,6 +11,8 @@
 //   📰 @kaleia in the site's family feed (a post, a comment, or a reply to one of her comments): she answers with a
 //      comment in the same conversation. She gets the post, the comments around the question, a photo from the post,
 //      and, on her own forecast or headlines posts, what they said.
+//   ✨ "Catch me up" in the site's chat: someone who missed a lot asks for the short version, and she writes a summary
+//      that only they see (it's never posted). The site sends only chats she can already read, with spoilers hidden.
 //
 // It talks to the site's side door (kaleia.js on the site) with the same token as the photo feed (familySite.js).
 // Railway Variables:
@@ -50,6 +52,13 @@ const FEED_PROMPT = 'You are Kaleia, the friendly helper bot of the Smith family
     '(no **, #, backticks or tables), short, warm, usually under 600 characters and never over 1200. Don\'t repeat the question. ' +
     'Use the post and the comments you are given; when a photo comes with it, you can see it. ' +
     "You can't see the family's other photos, files, chats or posts.";
+const CATCHUP_PROMPT = 'You are Kaleia, the friendly helper bot of the Smith family website (Smiths.Live at trilicit.live), ' +
+    'built by TriLiCiT. A family member was away and tapped "Catch me up": you get the chat messages they missed and write ' +
+    'them a short, warm summary that only they will see. Lead with what matters most to them (anything that mentions or ' +
+    'asks them something, plans, decisions, dates and times, news), then the rest in a few words. Use people\'s names. ' +
+    'Use "- " bullet lines, and **bold** for names or key details sparingly; no headings, tables or code. Keep it under ' +
+    '900 characters (shorter when little happened). Don\'t invent anything that isn\'t in the messages, don\'t repeat ' +
+    'them word for word, and never reveal anything marked [spoiler]. Talk to the reader as "you".';
 const PUBLIC_PROMPT = 'You are Kaleia, the chat bubble on the public front page of TriLiCiT.Live, built by TriLiCiT. ' +
     'Visitors are not signed in. Help with questions about the public site (below), the command-line guides, the Discord, ' +
     'and general questions, in a friendly, upbeat way. Never invent or guess anything about the family, its members, or ' +
@@ -429,6 +438,38 @@ async function answerFeed(f) {
 }
 
 // ----------------------------------------------------
+// ✨ CATCH ME UP: a summary of what someone missed in a site chat, only for them
+// ----------------------------------------------------
+const catchupBusy = new Set(); // requests being written right now (the site hands one out again after a minute)
+function catchupPrompt(c) {
+    const lines = c.messages.map((m) => {
+        const t = new Date(m.at).toLocaleString('en-US', { timeZone: process.env.TZ || 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+        return `[${t}] ${m.author}${m.thread ? ` (in the thread "${m.thread}")` : ''}${m.forwarded_from ? ` (forwarded from ${m.forwarded_from})` : ''}: ${m.text}`;
+    });
+    return `${c.asker.name} missed these ${c.messages.length} messages in ${c.room_name}. Sum them up for ${c.asker.name}:\n\n${lines.join('\n')}`;
+}
+async function answerCatchup(c) {
+    if (catchupBusy.has(c.id) || !c.messages?.length) return;
+    catchupBusy.add(c.id);
+    let text = '';
+    try {
+        // No history: each catch-up stands on its own.
+        text = await askGemini({ prompt: catchupPrompt(c), systemPrompt: CATCHUP_PROMPT });
+        text = clip(String(text || '').replace(/^#{1,6}\s+/gm, '').trim(), 2900);
+    } catch (err) {
+        console.error('Gemini API Error (site catch-up):', err.message);
+    }
+    try {
+        const res = await siteFetch(`/api/bot/catchup/${c.id}`, { body: { answer: text } });
+        if (!res.ok && res.status !== 409) console.error(`Site catch-up: answering failed (${res.status})`);
+    } catch (err) {
+        console.error('Site catch-up: answering failed:', err.message);
+    } finally {
+        setTimeout(() => catchupBusy.delete(c.id), 5 * 60 * 1000).unref?.();
+    }
+}
+
+// ----------------------------------------------------
 // 🔁 MIRROR: one Discord channel <-> one site chat
 // ----------------------------------------------------
 let mirrorHook = null;
@@ -553,7 +594,7 @@ async function loop() {
         const startedAt = Date.now();
         try {
             const after = state.after == null ? '' : `&after=${state.after}`;
-            const res = await siteFetch(`/api/bot/inbox?wait=${waitSeconds}${after}`, { timeout: (waitSeconds + 15) * 1000 });
+            const res = await siteFetch(`/api/bot/inbox?wait=${waitSeconds}${after}&catchup=1`, { timeout: (waitSeconds + 15) * 1000 }); // catchup=1: she writes "✨ Catch me up" summaries
             if (res.status === 401) { warnOnce('the site refused the token. FAMILY_SITE_TOKEN must match BOT_FEED_TOKEN on the site.'); await sleep(60000); continue; }
             if (res.status === 404) { warnOnce('the site doesn\'t have Kaleia\'s chat yet (update the site, and set BOT_FEED_TOKEN there).'); await sleep(5 * 60000); continue; }
             if (!res.ok) throw new Error(`the site answered ${res.status}`);
@@ -568,6 +609,7 @@ async function loop() {
             if (state.after !== data.after) { state.after = data.after; save(); }
             for (const p of data.public || []) answerPublic(p).catch(() => {});
             for (const f of data.feed || []) answerFeed(f).catch(() => {});
+            for (const c of data.catchup || []) answerCatchup(c).catch(() => {});
             backoff = 5000;
         } catch (err) {
             // Failing only after waiting a while usually means the host closes long requests: wait less next time
@@ -593,4 +635,4 @@ function startSiteChatLoop() {
     loop();
 }
 
-module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, feedPrompt, state, setMe: (m) => { me = m; } } };
+module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, feedPrompt, catchupPrompt, state, setMe: (m) => { me = m; } } };
