@@ -6,6 +6,9 @@
 //      with a short-lived picture address from the site, so she can look at it, like on Discord.
 //   🎮 !trivia, !slots, !guess, !balance, !daily, !link in the site's chat. Coins are shared with Discord once
 //      someone links their accounts (/linksite here gives a code, `!link CODE` on the site uses it).
+//   🎰 The Arcade page on the site: slots, trivia and daily coins, played here with the same coins (siteArcade.js).
+//   📅 Questions about what's coming up, birthdays, who's going or bringing what: she gets the family calendar with them
+//      (siteCalendar.js). Only for answers on the site itself, never for the public front page or Discord.
 //   🔁 Mirror (optional): one Discord channel and one site chat copy messages both ways.
 //   🌐 The "Ask Kaleia" bubble on the site's public front page: she answers visitors using only public info.
 //   📰 @kaleia in the site's family feed (a post, a comment, or a reply to one of her comments): she answers with a
@@ -27,9 +30,11 @@ const crypto = require('crypto');
 const { PermissionFlagsBits } = require('discord.js');
 const { SEARCH_BY_DEFAULT, askGemini, checkAskCooldown } = require('./ai');
 const { client } = require('./client');
-const { claimDaily } = require('./economy');
+const { activeStreak, claimDailyOn } = require('./economy');
 const { rollSlots } = require('./games/slots');
 const { TRIVIA_DIFFICULTIES, answerWindow, isCorrectTriviaAnswer, makeTriviaQuestion, parseTriviaArgs } = require('./games/trivia');
+const { createSiteArcade } = require('./siteArcade');
+const { createSiteCalendar } = require('./siteCalendar');
 const { DATA_DIR, initUser, readJsonFile, saveData, userData, writeJsonFile } = require('./storage');
 
 // ----------------------------------------------------
@@ -74,7 +79,8 @@ const settings = () => ({
 });
 
 // sitechat.json: where we are in the site's chat, the threads Kaleia answers in, linked accounts, and site-only wallets
-// { after, answerThreads: { rootId: { room, askerId, question, at } }, links: { siteUserId: discordId }, wallets: { siteUserId: { balance } } }
+// { after, answerThreads: { rootId: { room, askerId, question, at } }, links: { siteUserId: discordId },
+//   wallets: { siteUserId: { balance, lastDaily, streak, bestStreak } } }
 const STATE_FILE = path.join(DATA_DIR, 'sitechat.json');
 const state = Object.assign({ after: null, answerThreads: {}, links: {}, wallets: {} }, readJsonFile(STATE_FILE, null) || {});
 const save = () => writeJsonFile(STATE_FILE, state);
@@ -139,12 +145,33 @@ function walletOf(siteUserId) {
     const discordId = state.links[siteUserId];
     if (discordId) {
         initUser(discordId);
-        return { linked: true, discordId, get balance() { return userData[discordId].balance; }, add(n) { userData[discordId].balance += n; saveData(); } };
+        return { linked: true, discordId, get record() { return userData[discordId]; }, save: saveData, get balance() { return userData[discordId].balance; }, add(n) { userData[discordId].balance += n; saveData(); } };
     }
     if (!state.wallets[siteUserId]) { state.wallets[siteUserId] = { balance: 100 }; save(); }
     const w = state.wallets[siteUserId];
-    return { linked: false, get balance() { return w.balance; }, add(n) { w.balance += n; save(); } };
+    return { linked: false, record: w, save, get balance() { return w.balance; }, add(n) { w.balance += n; save(); } };
 }
+// Everyone's coins, for the board on the site's Arcade page: { siteUserId: coins }
+function allCoins() {
+    const out = {};
+    for (const [id, w] of Object.entries(state.wallets)) out[id] = w.balance;
+    for (const [id, discordId] of Object.entries(state.links)) if (userData[discordId]) out[id] = userData[discordId].balance;
+    return out;
+}
+
+// What the site's Arcade page sends her, and the family calendar for her answers
+const arcade = createSiteArcade({
+    walletOf, allCoins,
+    post: async (id, body) => {
+        try {
+            const res = await siteFetch(`/api/bot/arcade/${id}`, { body, timeout: 8000 });
+            if (!res.ok && res.status !== 404) console.error(`Site arcade: the site answered ${res.status}`);
+            return res.ok || res.status === 404; // (404: the page gave up waiting, so there is nobody to tell)
+        } catch (err) { console.error('Site arcade:', err.message); return false; }
+    }
+});
+const calendar = createSiteCalendar({ siteFetch });
+let siteHasArcade = false; // the site says so by sending a list of moves, even an empty one
 
 // Link codes: /linksite (or !linksite) on Discord makes one, `!link CODE` on the site uses it
 const linkCodes = new Map(); // code -> { discordId, expires }
@@ -236,8 +263,9 @@ const SITE_HELP = '🤖 Hi, I\'m Kaleia! Here\'s what I can do in chat:\n' +
     '- !trivia [topic] [easy|medium|hard]: a trivia question for coins\n' +
     '- !slots <bet>: spin the slot machine\n' +
     '- !guess: guess my number from 1 to 100 in 6 tries\n' +
-    '- !balance: your coins · !daily: daily coins (linked accounts)\n' +
-    '- !link CODE: share coins with your Discord account (get a code with /linksite in Discord)';
+    '- !balance: your coins · !daily: daily coins\n' +
+    '- !link CODE: share coins with your Discord account (get a code with /linksite in Discord)\n' +
+    '- Ask me what\'s coming up on the family calendar, too: whose birthday is next, who\'s bringing what';
 
 // Starts a reply without waiting for it, and says the command was handled
 const done = (promise) => { promise?.catch?.((err) => console.error('Site chat: command failed:', err)); return true; };
@@ -247,7 +275,7 @@ async function handleCommand(item) {
     const command = args.shift().toLowerCase();
     const uid = item.author.id;
 
-    if (command === '!help' || command === '!kaleia') return done(replyHere(item, SITE_HELP.replace('{me}', me.username), 'info'));
+    if (command === '!help' || command === '!kaleia') return done(replyHere(item, SITE_HELP.replace('{me}', me.username) + (siteHasArcade ? `\n- There's an Arcade page with slots, trivia and the coin board: ${settings().url}/arcade` : ''), 'info'));
     if (command === '!ask') return done(startAnswer({ ...item, body: args.join(' '), mentions_kaleia: true }));
     if (command === '!trivia') return done(startTrivia(item, args));
     if (command === '!balance' || command === '!bal') {
@@ -270,8 +298,7 @@ async function handleCommand(item) {
     }
     if (command === '!daily') {
         const w = walletOf(uid);
-        if (!w.linked) return done(replyHere(item, '📅 Daily coins are for linked accounts. Use /linksite in Discord to get a code, then type !link CODE here.'));
-        const r = claimDaily(w.discordId);
+        const r = claimDailyOn(w.record, w.save);
         if (!r.claimed) return done(replyHere(item, `⏰ You already claimed today. Come back in about ${Math.ceil((r.nextClaimAt - Date.now()) / 3600000)} hour(s).`));
         return done(replyHere(item, `📅 +${r.reward} coins! 🔥 ${r.streak}-day streak. Balance: ${r.balance} coins.`));
     }
@@ -293,12 +320,20 @@ async function handleCommand(item) {
         state.links[uid] = entry.discordId;
         save();
         initUser(entry.discordId);
-        if (moved) { userData[entry.discordId].balance += moved; saveData(); }
+        const onDiscord = userData[entry.discordId];
+        onDiscord.balance += moved;
+        if ((siteWallet?.lastDaily || 0) > (onDiscord.lastDaily || 0)) { // daily coins already taken here today count there too
+            onDiscord.streak = Math.max(activeStreak(onDiscord), activeStreak(siteWallet));
+            onDiscord.bestStreak = Math.max(onDiscord.bestStreak || 0, onDiscord.streak);
+            onDiscord.lastDaily = siteWallet.lastDaily;
+        }
+        saveData();
         const user = await client.users.fetch(entry.discordId).catch(() => null);
         return done(replyHere(item, `✅ Linked to ${user ? user.username : 'your Discord account'}! Your coins are shared now${moved ? ` (moved ${moved} coins you won here)` : ''}. Balance: ${userData[entry.discordId].balance} coins.`));
     }
     if (command === '!unlink') {
         if (!state.links[uid]) return done(replyHere(item, '🔗 Your site account isn\'t linked to Discord.'));
+        state.wallets[uid] = { balance: 100, lastDaily: userData[state.links[uid]]?.lastDaily || 0 }; // (no second daily coins the same day)
         delete state.links[uid]; save();
         return done(replyHere(item, '🔓 Unlinked. Your Discord coins stay on Discord; you start fresh here with 100 coins.'));
     }
@@ -353,15 +388,16 @@ async function answer(item) {
     let prompt = !info || info.askerId === item.author.id || dm ? question : `${item.author.name} asks: ${question}`;
     if (!newThread && info?.question && info.askerId !== item.author.id) prompt = `(This thread started with the question: "${info.question}")\n${prompt}`;
 
+    const systemPrompt = SITE_PROMPT + await calendar.partFor(question, historyKey);
     let text;
     try {
         try {
-            text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: SITE_PROMPT }));
+            text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt }));
         } catch (err) {
             if (!images.length) throw err;
             // The photo didn't load (an old link, or the site was busy): answer in words, and say so
             console.error('Site chat: the photo did not load:', err.message);
-            text = toPlain(await askGemini({ prompt: `(The photo they sent didn't load for you, so say you couldn't see it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: SITE_PROMPT }));
+            text = toPlain(await askGemini({ prompt: `(The photo they sent didn't load for you, so say you couldn't see it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt }));
         }
     } catch (err) {
         console.error('Gemini API Error (site chat):', err.message);
@@ -409,14 +445,15 @@ async function answerFeed(f) {
         const images = f.post.image ? [{ url: f.post.image, mimeType: 'image/jpeg' }] : [];
         const historyKey = `site:feed:${f.post.id}:${f.conversation || `p${f.ask.id}`}`;
         const prompt = feedPrompt(f);
+        const systemPrompt = FEED_PROMPT + await calendar.partFor(f.ask.text, historyKey);
         let text = '';
         try {
             try {
-                text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: FEED_PROMPT }));
+                text = toPlain(await askGemini({ prompt, images, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt }));
             } catch (err) {
                 if (!images.length) throw err;
                 console.error('Site feed: the photo did not load:', err.message);
-                text = toPlain(await askGemini({ prompt: `(The photo in the post didn't load for you, so don't describe it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt: FEED_PROMPT }));
+                text = toPlain(await askGemini({ prompt: `(The photo in the post didn't load for you, so don't describe it.)\n${prompt}`, useSearch: SEARCH_BY_DEFAULT, historyKey, systemPrompt }));
             }
         } catch (err) {
             console.error('Gemini API Error (site feed):', err.message);
@@ -594,7 +631,7 @@ async function loop() {
         const startedAt = Date.now();
         try {
             const after = state.after == null ? '' : `&after=${state.after}`;
-            const res = await siteFetch(`/api/bot/inbox?wait=${waitSeconds}${after}&catchup=1`, { timeout: (waitSeconds + 15) * 1000 }); // catchup=1: she writes "✨ Catch me up" summaries
+            const res = await siteFetch(`/api/bot/inbox?wait=${waitSeconds}${after}&catchup=1&arcade=1`, { timeout: (waitSeconds + 15) * 1000 }); // catchup=1: she writes "✨ Catch me up" summaries; arcade=1: she runs the Arcade page
             if (res.status === 401) { warnOnce('the site refused the token. FAMILY_SITE_TOKEN must match BOT_FEED_TOKEN on the site.'); await sleep(60000); continue; }
             if (res.status === 404) { warnOnce('the site doesn\'t have Kaleia\'s chat yet (update the site, and set BOT_FEED_TOKEN there).'); await sleep(5 * 60000); continue; }
             if (!res.ok) throw new Error(`the site answered ${res.status}`);
@@ -603,6 +640,8 @@ async function loop() {
             me = data.me;
             warned = '';
             if (data.off) { state.after = data.after; save(); await sleep(30000); continue; }
+            siteHasArcade = Array.isArray(data.arcade);
+            for (const job of data.arcade || []) arcade.play(job).catch((err) => console.error('Site arcade failed:', err)); // (first: someone is watching the reels)
             for (const item of data.chat || []) {
                 try { await handleItem(item); } catch (err) { console.error('Site chat: message failed:', err); }
             }
@@ -635,4 +674,4 @@ function startSiteChatLoop() {
     loop();
 }
 
-module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, feedPrompt, catchupPrompt, state, setMe: (m) => { me = m; } } };
+module.exports = { linkCodeText, siteChatOn, startSiteChatLoop, _test: { toPlain, handleItem, isQuestionForKaleia, feedPrompt, catchupPrompt, state, arcade, calendar, walletOf, setMe: (m) => { me = m; } } };

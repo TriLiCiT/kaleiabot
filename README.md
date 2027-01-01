@@ -416,12 +416,15 @@ With the same `FAMILY_SITE_TOKEN`, Kaleia also joins the site itself (`src/siteB
 - **Questions:** `@kaleia <question>` (or `!ask`) in the site's chat. She answers in a thread under the question and keeps answering follow-ups there without an @mention, just like `#kaleia-answers`. In a private chat with her, she simply answers.
 - **Photos:** send a photo with `@kaleia` (or pick **🤖 Ask @Kaleia** in the site's right-click / press-and-hold menu on a photo, post or message) and she looks at it and answers in a thread, like on Discord. The site gives her a picture address that works for 15 minutes; videos and other files still get a words-only answer.
 - **Family feed:** `@kaleia` in a feed post or comment, or **Reply** on one of her comments, and she answers with a comment in the same conversation. She gets the post (and its first photo), the comments before the question and, on her own morning forecast or headlines posts, what they said. A busy asker waits out the cooldown instead of being told off; if the bot was down, she catches up on questions up to 6 hours old.
-- **Games:** `!trivia [topic] [difficulty]`, `!slots <bet>`, `!guess`, `!balance`, `!daily`, `!help`. Trivia rounds on the site get 15 extra seconds.
+- **The family calendar:** ask her what's coming up, whose birthday is next, or who's bringing what. When a question sounds like it's about that, she gets the site's calendar along with it (events with RSVPs and sign-up lists, birthdays, yearly dates, holidays; never reminders). Only for answers on the site itself: not on the public front page and not on Discord.
+- **Games:** `!trivia [topic] [difficulty]`, `!slots <bet>`, `!guess`, `!balance`, `!daily`, `!help`. Trivia rounds on the site get 15 extra seconds. Daily coins are for everyone, linked to Discord or not.
+- **🎰 The Arcade page:** the site's `/arcade` has slots, multiple-choice trivia, daily coins and a board of who has the most. The site shows the page and passes each move on; Kaleia plays it here (`src/siteArcade.js`) with the same coins. Trivia there pays a little less than in chat (10 / 15 / 25), plus a bonus for several right in a row, with 50 questions a day per person.
+- **iPhone videos:** iPhones film in a format (HEVC, often HDR) that many computers and some Android phones can't play. The site asks Kaleia for a copy that plays everywhere (H.264, up to 1080p); she makes it with ffmpeg, one video at a time and at low priority, and sends it back (`src/videoHelper.js`). The site keeps the original, and never hands out password-protected files or anything sent in private chats. ffmpeg comes with the optional `ffmpeg-static` package; if it can't be downloaded, the bot runs fine without it and says so in the log. Needs about 900 MB of memory; turn it off with `SITE_VIDEOS=off`.
 - **Shared coins:** `/linksite` (or `!linksite`, sent by DM) gives a 6-letter code. Typing `!link CODE` on the site connects the two accounts, and anything won on the site moves over. Until then, site players have their own site-only coins. `!unlink` undoes it.
 - **Mirror (optional):** `SITE_MIRROR_CHANNEL_ID` picks one Discord channel to copy both ways with one site chat (`SITE_MIRROR_ROOM`: `0` = Family chat, the default, or a room's number from `?room=` in the site's address bar, after adding Kaleia to that room). Site messages arrive through a webhook under the person's name with "(site)"; Discord messages show on the site as "Name (Discord)". Nobody can ping anyone across the bridge, and `!` commands and game moves aren't copied. Kaleia needs **Manage Webhooks** there (she falls back to plain messages without it).
 - **✨ Catch me up:** when someone taps "✨ Catch me up" in a busy site chat, the site hands Kaleia the messages they missed (only chats she can already read, with spoilers hidden) and she writes a short summary that only they see. It's never posted in the chat. Needs a site with the chat upgrade (December 2026).
 - **Front page bubble:** visitors on the site's public front page get an "Ask Kaleia" bubble while the bot is connected. She answers from the site's public `llms.txt` only, without Google Search, and the site limits how many questions it accepts.
-- **Off switch:** set `SITE_CHAT=off` here, or disable her account on the site's Members page.
+- **Off switch:** set `SITE_CHAT=off` here (the arcade closes too), or disable her account on the site's Members page.
 
 She keeps one request open to the site (it answers the moment something new is posted, or after 25 seconds), so replies take about a second. Her place in the chat, answer threads, linked accounts and site-only coins are saved in `sitechat.json` on the volume.
 
@@ -491,6 +494,9 @@ FAMILY_SITE_TOKEN=same-value-as-BOT_FEED_TOKEN-on-the-site
 FAMILY_FEED_CHANNEL_ID=123456789012345678
 FAMILY_ALERT_CHANNEL_ID=123456789012345678
 FAMILY_ALERT_PING=your-discord-user-id
+# Optional: stop making copies of the site's iPhone videos, or use another ffmpeg
+# SITE_VIDEOS=off
+# FFMPEG_PATH=/usr/bin/ffmpeg
 ```
 
 Never commit this file. It belongs in `.gitignore`.
@@ -601,6 +607,8 @@ Settings are constants at the top of each feature's file in `src/`:
 | `DEFAULT_TEMPLATES` / `MAX_FEEDS_PER_SERVER` | `feeds.js` | see file / 25 | The default announcements, and the feed limit. |
 | `AUTORESPONDER_COOLDOWN_MS` / `MAX_AUTORESPONDERS_PER_SERVER` | `autoResponders.js` | 30 s / 50 | Time between replies from one auto-responder per channel, and the limit. |
 | `ANNOUNCE_COOLDOWN_MS` | `online.js` | 30 min | The least time between online announcements in one server. |
+| `TRIVIA_REWARDS` / `TRIVIA_PER_DAY` / `TRIVIA_AI_PER_DAY` | `siteArcade.js` | 10, 15, 25 coins / 50 / 400 | Arcade trivia on the family site: what a right answer pays, questions per person a day, and how many Gemini writes a day for everyone together. |
+| `MIN_MEMORY_MB` / `LONG_SIDE` | `videoHelper.js` | `900` / `1920` | How much memory the service needs before it converts videos, and the size of the copies. |
 
 **Making it your own.** A few strings mention the original owner and are worth changing: the system prompt, the support-ticket messages, the `/weather` help text, and the `/help` embed footer. Search the `src/` folder for `TriLiCiT` (for example `grep -rn TriLiCiT src/`).
 
@@ -638,6 +646,9 @@ src/
 ├── online.js            /online: the hello (with a ping) when Kaleia comes online
 ├── familySite.js        family site bridge: posts from trilicit.live, and alerts if the site goes down
 ├── siteBridge.js        Kaleia in the family site's chat and feed: answers, games, Discord mirror, front-page bubble
+├── siteArcade.js        the games on the family site's Arcade page
+├── siteCalendar.js      the family calendar, for her answers on the site
+├── videoHelper.js       copies of the family site's iPhone videos that play everywhere (ffmpeg)
 ├── help.js              the /help embed
 ├── welcome.js           welcome DM for new members (or #welcome if DMs are closed)
 ├── games/               blackjack.js, slots.js, trivia.js, guess.js
@@ -669,6 +680,7 @@ src/
 | `autoresponders.json` | Auto-responders and how often each fired | Same folder as above |
 | `online.json` | The online announcement's channel, ping, message, and when it last posted, per server | Same folder as above |
 | `familysite.json` | The family site bridge: the last item posted and whether the site is down | Same folder as above |
+| `sitechat.json` | Kaleia on the family site: her place in the chat, answer threads, linked accounts, and the coins of people who aren't on Discord | Same folder as above |
 
 Files are written to a temporary file first and then swapped in, so a crash mid-save can't corrupt them.
 
