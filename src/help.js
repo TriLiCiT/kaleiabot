@@ -38,7 +38,7 @@ function buildAboutEmbed(user) {
             },
             {
                 name: '🏡 Family Website',
-                value: '• On trilicit.live, `@kaleia` me in chat, or play `!trivia` `!slots` `!guess` there\n• `/linksite` - Get a code, then type `!link CODE` on the site to share your coins'
+                value: '• On trilicit.live, `@kaleia` me in chat (I know the family calendar there), play in the 🎰 Arcade, or use `!trivia` `!slots` `!guess`\n• `/linksite` - Get a code, then type `!link CODE` on the site to share your coins'
             },
             {
                 name: '🎵 Leveling',

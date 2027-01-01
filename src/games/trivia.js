@@ -1,4 +1,5 @@
 // AI-written trivia
+const crypto = require('crypto');
 const { GEMINI_MODEL, ai } = require('../ai');
 const { initUser, saveData, userData } = require('../storage');
 const { checkCooldown } = require('../utils');
@@ -171,6 +172,88 @@ async function makeTriviaQuestion({ topic = null, difficulty = 'medium', memoryK
     return { q, topicLabel, difficulty };
 }
 
+// ----------------------------------------------------
+// 🔠 MULTIPLE CHOICE (the arcade on the family website)
+// ----------------------------------------------------
+const TRIVIA_AI_TIMEOUT_MS = 15 * 1000; // someone is looking at the page: after this, a classic question will do
+
+// Classic questions for when Gemini can't write one: [question, right answer, three wrong ones]
+const CHOICE_QUESTIONS = [
+    ['Which planet is known as the Red Planet?', 'Mars', 'Venus', 'Jupiter', 'Mercury'],
+    ['How many legs does a spider have?', '8', '6', '10', '12'],
+    ['What is the largest ocean on Earth?', 'Pacific', 'Atlantic', 'Indian', 'Arctic'],
+    ['What is the capital city of Japan?', 'Tokyo', 'Kyoto', 'Osaka', 'Seoul'],
+    ['What gas do plants take in from the air to make food?', 'Carbon dioxide', 'Oxygen', 'Helium', 'Hydrogen'],
+    ['In what year did the Titanic sink?', '1912', '1905', '1923', '1898'],
+    ['What is the hardest natural substance on Earth?', 'Diamond', 'Quartz', 'Granite', 'Gold'],
+    ['Which is the only bird that can fly backwards?', 'Hummingbird', 'Owl', 'Parrot', 'Swallow'],
+    ['How many sides does an octagon have?', '8', '6', '7', '10'],
+    ['What is the chemical symbol for gold?', 'Au', 'Go', 'Ag', 'Gd'],
+    ['Which animal is the tallest in the world?', 'Giraffe', 'Elephant', 'Ostrich', 'Moose'],
+    ['How many hearts does an octopus have?', '3', '1', '2', '4'],
+    ['What is the smallest country in the world?', 'Vatican City', 'Monaco', 'Malta', 'Liechtenstein'],
+    ['Which instrument has 88 keys?', 'Piano', 'Accordion', 'Organ', 'Harpsichord'],
+    ['What do bees collect to make honey?', 'Nectar', 'Water', 'Sap', 'Leaves'],
+    ['How many players does a soccer team have on the field?', '11', '9', '10', '12'],
+    ['What is the longest bone in the human body?', 'Thigh bone', 'Shin bone', 'Upper arm bone', 'Backbone'],
+    ['Which country gave the United States the Statue of Liberty?', 'France', 'England', 'Italy', 'Spain'],
+    ['What is frozen carbon dioxide called?', 'Dry ice', 'Black ice', 'Slush', 'Frost'],
+    ['Which planet has the most visible rings?', 'Saturn', 'Uranus', 'Neptune', 'Jupiter'],
+    ['What kind of animal is a Komodo dragon?', 'A lizard', 'A snake', 'A crocodile', 'A turtle'],
+    ['Which spice is the most expensive by weight?', 'Saffron', 'Cinnamon', 'Vanilla', 'Cardamom'],
+    ['How many strings does a standard violin have?', '4', '5', '6', '3'],
+    ['On which continent is the Sahara Desert?', 'Africa', 'Asia', 'Australia', 'South America']
+];
+
+// Four choices in a random order, or null when they aren't four different ones. Returns { question, choices, correct, fact }.
+function asChoices({ question, answer, wrong, fact = '' }) {
+    const text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const list = [answer, ...(Array.isArray(wrong) ? wrong : []).slice(0, 3)].map(c => text(c, 90));
+    if (!text(question, 300) || list.length !== 4 || list.some(c => !c) || new Set(list.map(c => c.toLowerCase())).size !== 4) return null;
+    const order = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) { const j = crypto.randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+    return { question: text(question, 300), choices: order.map(i => list[i]), correct: order.indexOf(0), fact: text(fact, 300) };
+}
+
+async function generateTriviaChoice({ topic, difficulty, avoid = [] }) {
+    const prompt =
+        `Write one ${difficulty} multiple-choice trivia question for a family game. Topic: "${topic.replace(/"/g, '\'')}".\n` +
+        'Rules:\n' +
+        '- Exactly one choice is correct. No trick questions, opinions, or facts that change over time.\n' +
+        '- The three wrong choices must be clearly wrong but believable: the same kind of thing as the answer, and about as long.\n' +
+        '- Do not include the answer in the question. Keep every choice under 60 characters.\n' +
+        '- Kids play too, so keep it clean. If the topic isn\'t suitable, ask about animals instead.\n' +
+        (avoid.length ? `- Do not reuse any of these recent questions:\n${avoid.map(q => `  * ${q}`).join('\n')}\n` : '') +
+        'Reply with only JSON in this exact shape:\n' +
+        '{"question": "...", "answer": "...", "wrong": ["...", "...", "..."], "fact": "one short fun fact about the answer"}';
+    const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: { responseMimeType: 'application/json', abortSignal: AbortSignal.timeout(TRIVIA_AI_TIMEOUT_MS) }
+    });
+    return asChoices(parseJsonLoose(response.text));
+}
+
+// One multiple-choice question that `memoryKey` (a person) hasn't had lately. `useAi: false` goes straight to the classic ones.
+// Returns { question, choices: [4], correct: 0-3, fact, topicLabel, difficulty, ai }.
+async function makeTriviaChoice({ topic = null, difficulty = 'medium', memoryKey, useAi = true }) {
+    if (!TRIVIA_DIFFICULTIES[difficulty]) difficulty = 'medium';
+    const chosenTopic = topic || TRIVIA_RANDOM_TOPICS[Math.floor(Math.random() * TRIVIA_RANDOM_TOPICS.length)];
+    const recent = recentTriviaQuestions.get(memoryKey) || [];
+    let q = null;
+    if (useAi) {
+        try { q = await generateTriviaChoice({ topic: chosenTopic, difficulty, avoid: recent }); } catch (err) { console.error('Trivia generation error:', err.message); }
+    }
+    const made = Boolean(q);
+    if (!q) {
+        const fresh = CHOICE_QUESTIONS.filter(([question]) => !recent.includes(question));
+        const [question, answer, ...wrong] = (fresh.length ? fresh : CHOICE_QUESTIONS)[Math.floor(Math.random() * (fresh.length || CHOICE_QUESTIONS.length))];
+        q = asChoices({ question, answer, wrong });
+    }
+    recentTriviaQuestions.set(memoryKey, [...recent, q.question].slice(-TRIVIA_RECENT_MEMORY));
+    return { ...q, topicLabel: made ? chosenTopic : 'classic', difficulty: made ? difficulty : 'medium', ai: made };
+}
+
 // Runs one round of trivia in `channel`. `send(payload)` posts the question (used by both the ! and / versions).
 // Scheduled trivia passes `seconds`, `reward`, and `title` to run a longer round with a bigger prize.
 async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds: secondsOverride = null, reward: rewardOverride = null, title = 'Trivia Time!' }, send) {
@@ -216,4 +299,4 @@ async function runTrivia(channel, { topic = null, difficulty = 'medium', seconds
     }
 }
 
-module.exports = { TRIVIA_DIFFICULTIES, answerWindow, isCorrectTriviaAnswer, isReplyToTrivia, isTriviaRunning, makeTriviaQuestion, parseTriviaArgs, runTrivia, triviaStartProblem };
+module.exports = { TRIVIA_DIFFICULTIES, answerWindow, isCorrectTriviaAnswer, isReplyToTrivia, isTriviaRunning, makeTriviaChoice, makeTriviaQuestion, parseTriviaArgs, runTrivia, triviaStartProblem };

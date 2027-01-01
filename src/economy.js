@@ -34,8 +34,10 @@ function streakText(user, now = Date.now()) {
 }
 
 // Tries to claim the daily reward. `now` can be passed in for testing.
-function claimDaily(userId, now = Date.now()) {
-    const user = userData[userId];
+const claimDaily = (userId, now = Date.now()) => claimDailyOn(userData[userId], saveData, now);
+
+// The same for any record with a balance: the family website keeps wallets of its own for people who aren't on Discord.
+function claimDailyOn(user, save, now = Date.now()) {
     const last = user.lastDaily || 0;
     const streak = user.streak || 0;
 
@@ -51,7 +53,7 @@ function claimDaily(userId, now = Date.now()) {
     user.lastDaily = now;
     user.streak = newStreak;
     user.bestStreak = Math.max(user.bestStreak || 0, newStreak);
-    saveData();
+    save();
 
     return {
         claimed: true,
@@ -181,4 +183,4 @@ async function giftCoins(fromUser, toUser, amount, note) {
     return { text: `🎁 **${fromUser.username}** gifted **${amount} coins** to **${toUser.username}**!${noteLine}` };
 }
 
-module.exports = { buildRankEmbed, claimDaily, claimWeekly, dailyClaimEmbed, dailyCooldownMessage, doWork, giftCoins };
+module.exports = { DAILY_COOLDOWN_MS, activeStreak, buildRankEmbed, claimDaily, claimDailyOn, claimWeekly, dailyClaimEmbed, dailyCooldownMessage, doWork, giftCoins, streakRewardFor };
